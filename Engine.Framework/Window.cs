@@ -80,6 +80,21 @@ public sealed class Window : IDisposable
     }
     
     /// <summary>
+    /// Checks if a key is currently pressed.
+    /// </summary>
+    /// <param name="keyCode">The key code to check</param>
+    /// <returns>True if the key is pressed</returns>
+    internal bool IsKeyPressed(uint keyCode)
+    {
+        if (_disposed)
+        {
+            return false;
+        }
+        
+        return NativeMethods.window_is_key_pressed(_handle, keyCode);
+    }
+    
+    /// <summary>
     /// Begins a new frame and returns a renderer for drawing.
     /// </summary>
     /// <returns>Renderer instance, or null if rendering is not available</returns>

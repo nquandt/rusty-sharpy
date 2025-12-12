@@ -1,5 +1,3 @@
-#![feature(offset_of)]
-
 use std::mem;
 
 #[repr(C)]
@@ -10,6 +8,21 @@ struct DrawCommandData {
     rect_width: f32,
     rect_height: f32,
     rect_color: u32,
+    line_x1: f32,
+    line_y1: f32,
+    line_x2: f32,
+    line_y2: f32,
+    line_thickness: f32,
+    line_color: u32,
+    sprite_x: f32,
+    sprite_y: f32,
+    sprite_width: f32,
+    sprite_height: f32,
+    sprite_texture_id: u32,
+    sprite_source_x: f32,
+    sprite_source_y: f32,
+    sprite_source_width: f32,
+    sprite_source_height: f32,
     text_x: f32,
     text_y: f32,
     text_size: f32,
@@ -19,15 +32,22 @@ struct DrawCommandData {
     _padding: [u8; 0],
 }
 
+#[repr(C)]
+struct DrawCommand {
+    command_type: u32,
+    data: DrawCommandData,
+}
+
 fn main() {
+    println!("DrawCommand size: {}", mem::size_of::<DrawCommand>());
     println!("DrawCommandData size: {}", mem::size_of::<DrawCommandData>());
-    unsafe {
-        let s = std::mem::zeroed::<DrawCommandData>();
-        println!("clear_color offset: {}", (std::ptr::addr_of!(s.clear_color) as usize) - (std::ptr::addr_of!(s) as usize));
-        println!("rect_x offset: {}", (std::ptr::addr_of!(s.rect_x) as usize) - (std::ptr::addr_of!(s) as usize));
-        println!("rect_color offset: {}", (std::ptr::addr_of!(s.rect_color) as usize) - (std::ptr::addr_of!(s) as usize));
-        println!("text_color offset: {}", (std::ptr::addr_of!(s.text_color) as usize) - (std::ptr::addr_of!(s) as usize));
-        println!("text_ptr offset: {}", (std::ptr::addr_of!(s.text_ptr) as usize) - (std::ptr::addr_of!(s) as usize));
-        println!("text_len offset: {}", (std::ptr::addr_of!(s.text_len) as usize) - (std::ptr::addr_of!(s) as usize));
-    }
+    
+    let s = unsafe { std::mem::zeroed::<DrawCommand>() };
+    let base = &s as *const _ as usize;
+    let command_type_addr = &s.command_type as *const _ as usize;
+    let data_addr = &s.data as *const _ as usize;
+    
+    println!("command_type offset: {}", command_type_addr - base);
+    println!("data offset: {}", data_addr - base);
+    println!("Expected data offset: {}", mem::size_of::<u32>());
 }

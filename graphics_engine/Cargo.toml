@@ -15,6 +15,7 @@ pollster = "0.3"
 wgpu = "27.0.1"
 raw-window-handle = "0.6"
 rusttype = "0.9"
+image = "0.25"
 
 [build-dependencies]
 csbindgen = "1.9"

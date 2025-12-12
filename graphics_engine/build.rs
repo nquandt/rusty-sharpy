@@ -114,7 +114,8 @@ fn convert_to_library_import(content: &str) -> String {
         // Command types
         internal const uint COMMAND_CLEAR = 0;
         internal const uint COMMAND_RECTANGLE = 1;
-        internal const uint COMMAND_TEXT = 2;
+        internal const uint COMMAND_LINE = 2;
+        internal const uint COMMAND_TEXT = 3;
         
         
 "#
@@ -167,7 +168,9 @@ fn convert_to_explicit_layout(content: &str) -> String {
     //   text_ptr: *const u8 (8 bytes) at offset 40 (40 % 8 == 0, so no padding needed actually)
     //   text_len: usize (8 bytes) at offset 48
     // Total: 56 bytes
-    let drawcommanddata_pattern = r#"(?s)\[StructLayout\(LayoutKind\.Sequential\)\]\s+internal unsafe partial struct DrawCommandData\s+\{\s+public uint clear_color;\s+public float rect_x;\s+public float rect_y;\s+public float rect_width;\s+public float rect_height;\s+public uint rect_color;\s+public float text_x;\s+public float text_y;\s+public float text_size;\s+public uint text_color;\s+public byte\* text_ptr;\s+public nuint text_len;\s+public fixed byte _padding\[1\];\s+\}"#;
+    // Match DrawCommandData struct with ALL fields (including line_* and sprite_* fields)
+    // Use a more flexible pattern that matches the struct regardless of exact whitespace
+    let drawcommanddata_pattern = r#"(?s)\[StructLayout\(LayoutKind\.Sequential\)\]\s+internal unsafe partial struct DrawCommandData\s+\{[^}]+\}"#;
     let drawcommanddata_replacement = r#"[StructLayout(LayoutKind.Explicit)]
     internal unsafe partial struct DrawCommandData
     {
@@ -186,16 +189,48 @@ fn convert_to_explicit_layout(content: &str) -> String {
         public uint rect_color;
         
         [FieldOffset(24)]
-        public float text_x;
+        public float line_x1;
         [FieldOffset(28)]
-        public float text_y;
+        public float line_y1;
         [FieldOffset(32)]
-        public float text_size;
+        public float line_x2;
         [FieldOffset(36)]
-        public uint text_color;
+        public float line_y2;
         [FieldOffset(40)]
-        public byte* text_ptr;
+        public float line_thickness;
+        [FieldOffset(44)]
+        public uint line_color;
+        
         [FieldOffset(48)]
+        public float sprite_x;
+        [FieldOffset(52)]
+        public float sprite_y;
+        [FieldOffset(56)]
+        public float sprite_width;
+        [FieldOffset(60)]
+        public float sprite_height;
+        [FieldOffset(64)]
+        public uint sprite_texture_id;
+        [FieldOffset(68)]
+        public float sprite_source_x;
+        [FieldOffset(72)]
+        public float sprite_source_y;
+        [FieldOffset(76)]
+        public float sprite_source_width;
+        [FieldOffset(80)]
+        public float sprite_source_height;
+        
+        [FieldOffset(84)]
+        public float text_x;
+        [FieldOffset(88)]
+        public float text_y;
+        [FieldOffset(92)]
+        public float text_size;
+        [FieldOffset(96)]
+        public uint text_color;
+        [FieldOffset(104)]
+        public byte* text_ptr;
+        [FieldOffset(112)]
         public nuint text_len;
     }"#;
     let drawcommanddata_regex = Regex::new(drawcommanddata_pattern).unwrap();

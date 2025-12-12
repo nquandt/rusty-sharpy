@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using Engine.Framework.Math;
 using Engine.Framework.Native;
 using DrawCommand = Engine.Framework.Native.DrawCommand;
 using DrawCommandData = Engine.Framework.Native.DrawCommandData;
@@ -52,10 +53,11 @@ public unsafe sealed class Renderer : IDisposable
         
         if (_commandCount >= _commandCapacity)
         {
+            Console.WriteLine($"ERROR: Command buffer full in Clear! Count={_commandCount}, Capacity={_commandCapacity}");
             throw new InvalidOperationException("Command buffer is full");
         }
         
-        ref var cmd = ref _commands[_commandCount++];
+        ref var cmd = ref _commands[_commandCount];
         // Zero-initialize the entire command struct first
         cmd = default;
         
@@ -74,6 +76,8 @@ public unsafe sealed class Renderer : IDisposable
                 $"Struct layout mismatch! Wrote 0x{colorValue:X8} to clear_color but read back 0x{readBack:X8}. " +
                 $"This indicates a struct layout problem between C# and Rust.");
         }
+        
+        _commandCount++;
     }
     
     /// <summary>
@@ -85,6 +89,102 @@ public unsafe sealed class Renderer : IDisposable
     /// <param name="height">Height of the rectangle</param>
     /// <param name="color">Fill color</param>
     public void DrawRectangle(float x, float y, float width, float height, Color color)
+    {
+        DrawRectangleInternal(x, y, width, height, color);
+    }
+    
+    /// <summary>
+    /// Draws a filled rectangle using a Rectangle struct.
+    /// </summary>
+    /// <param name="rect">The rectangle to draw</param>
+    /// <param name="color">Fill color</param>
+    public void DrawRectangle(Rectangle rect, Color color)
+    {
+        DrawRectangleInternal(rect.X, rect.Y, rect.Width, rect.Height, color);
+    }
+    
+    /// <summary>
+    /// Draws a filled rectangle at a position with size.
+    /// </summary>
+    /// <param name="position">Position of the top-left corner</param>
+    /// <param name="size">Size of the rectangle</param>
+    /// <param name="color">Fill color</param>
+    public void DrawRectangle(Vector2 position, Vector2 size, Color color)
+    {
+        DrawRectangleInternal(position.X, position.Y, size.X, size.Y, color);
+    }
+    
+    private void DrawRectangleInternal(float x, float y, float width, float height, Color color)
+    {
+        if (_disposed)
+        {
+            throw new ObjectDisposedException(nameof(Renderer));
+        }
+        
+        if (_commandCount >= _commandCapacity)
+        {
+            Console.WriteLine($"ERROR: Command buffer full! Count={_commandCount}, Capacity={_commandCapacity}");
+            throw new InvalidOperationException("Command buffer is full");
+        }
+        
+        ref var cmd = ref _commands[_commandCount];
+        // Zero-initialize the command to ensure all fields are set
+        cmd = default;
+        cmd.command_type = NativeMethods.COMMAND_RECTANGLE;
+        cmd.data.rect_x = x;
+        cmd.data.rect_y = y;
+        cmd.data.rect_width = width;
+        cmd.data.rect_height = height;
+        cmd.data.rect_color = color.ToUInt32();
+        
+        // Debug logging for first few rectangles - also log raw bytes
+        if (_commandCount < 5)
+        {
+            unsafe
+            {
+                fixed (DrawCommand* cmdPtr = &cmd)
+                {
+                    byte* ptr = (byte*)cmdPtr;
+                    string rawHex = "";
+                    for (int i = 0; i < 16; i++)
+                    {
+                        rawHex += $"{ptr[i]:X2} ";
+                    }
+                    Console.WriteLine($"C# Rect[{_commandCount}]: x={x}, y={y}, w={width}, h={height}, color=0x{color.ToUInt32():X8}, type={cmd.command_type}, raw_bytes[0-15]={rawHex}");
+                }
+            }
+        }
+        
+        _commandCount++;
+    }
+    
+    /// <summary>
+    /// Draws a line between two points.
+    /// </summary>
+    /// <param name="x1">X coordinate of the first point</param>
+    /// <param name="y1">Y coordinate of the first point</param>
+    /// <param name="x2">X coordinate of the second point</param>
+    /// <param name="y2">Y coordinate of the second point</param>
+    /// <param name="color">Line color</param>
+    /// <param name="thickness">Line thickness in pixels (default: 1.0)</param>
+    public void DrawLine(float x1, float y1, float x2, float y2, Color color, float thickness = 1.0f)
+    {
+        DrawLineInternal(x1, y1, x2, y2, color, thickness);
+    }
+    
+    /// <summary>
+    /// Draws a line between two points.
+    /// </summary>
+    /// <param name="start">Start point</param>
+    /// <param name="end">End point</param>
+    /// <param name="color">Line color</param>
+    /// <param name="thickness">Line thickness in pixels (default: 1.0)</param>
+    public void DrawLine(Vector2 start, Vector2 end, Color color, float thickness = 1.0f)
+    {
+        DrawLineInternal(start.X, start.Y, end.X, end.Y, color, thickness);
+    }
+    
+    private void DrawLineInternal(float x1, float y1, float x2, float y2, Color color, float thickness)
     {
         if (_disposed)
         {
@@ -99,12 +199,13 @@ public unsafe sealed class Renderer : IDisposable
         ref var cmd = ref _commands[_commandCount++];
         // Zero-initialize the command to ensure all fields are set
         cmd = default;
-        cmd.command_type = NativeMethods.COMMAND_RECTANGLE;
-        cmd.data.rect_x = x;
-        cmd.data.rect_y = y;
-        cmd.data.rect_width = width;
-        cmd.data.rect_height = height;
-        cmd.data.rect_color = color.ToUInt32();
+        cmd.command_type = NativeMethods.COMMAND_LINE;
+        cmd.data.line_x1 = x1;
+        cmd.data.line_y1 = y1;
+        cmd.data.line_x2 = x2;
+        cmd.data.line_y2 = y2;
+        cmd.data.line_thickness = thickness;
+        cmd.data.line_color = color.ToUInt32();
     }
     
     /// <summary>
@@ -178,6 +279,7 @@ public unsafe sealed class Renderer : IDisposable
         if (_context != null)
         {
             _context->command_count = (nuint)_commandCount;
+            Console.WriteLine($"C# Renderer.Dispose: Setting command_count={_commandCount}, capacity={_commandCapacity}");
         }
         
         // Don't free text buffers here - they're read by Rust during end_frame

@@ -8,7 +8,7 @@ use winit::window::Window;
 use bytemuck::{Pod, Zeroable};
 use rusttype::{Font, Scale, point};
 
-use crate::{DrawCommand, RectangleData, COMMAND_CLEAR, COMMAND_RECTANGLE, COMMAND_TEXT};
+use crate::{DrawCommand, RectangleData, COMMAND_CLEAR, COMMAND_RECTANGLE, COMMAND_LINE, COMMAND_TEXT};
 
 /// Vertex for rectangle rendering
 #[repr(C)]
@@ -173,7 +173,17 @@ impl RenderState {
             .create_view(&TextureViewDescriptor::default());
 
         // Process commands first to determine clear color and collect rectangles
+        // CRITICAL: command_buffer_ptr points to DrawCommand array, each command is 128 bytes
+        // Verify we're reading from the correct location
         let commands = unsafe {
+            // Cast to u8 to verify alignment, then back to DrawCommand
+            let ptr_u8 = self.command_buffer_ptr as *const u8;
+            log::info!("Rust reading from ptr: {:p}, first 16 bytes: {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X}",
+                ptr_u8,
+                *ptr_u8, *ptr_u8.add(1), *ptr_u8.add(2), *ptr_u8.add(3),
+                *ptr_u8.add(4), *ptr_u8.add(5), *ptr_u8.add(6), *ptr_u8.add(7),
+                *ptr_u8.add(8), *ptr_u8.add(9), *ptr_u8.add(10), *ptr_u8.add(11),
+                *ptr_u8.add(12), *ptr_u8.add(13), *ptr_u8.add(14), *ptr_u8.add(15));
             std::slice::from_raw_parts(self.command_buffer_ptr, command_count)
         };
 
@@ -182,21 +192,81 @@ impl RenderState {
         let mut rectangles = Vec::new();
         let mut text_commands = Vec::new();
 
-        for cmd in commands.iter() {
+        for (i, cmd) in commands.iter().enumerate() {
+            // Log first 10 commands to debug - also log raw bytes
+            if i < 10 {
+                let cmd_ptr = cmd as *const DrawCommand as *const u8;
+                let raw_bytes = unsafe {
+                    std::slice::from_raw_parts(cmd_ptr, std::mem::size_of::<DrawCommand>().min(32))
+                };
+                let raw_hex: String = raw_bytes.iter().take(16).map(|b| format!("{:02X}", b)).collect::<Vec<_>>().join(" ");
+                log::info!("Command[{}]: type={}, rect_x={:.1}, rect_y={:.1}, clear_color=0x{:08X}, raw_bytes[0-15]={}", 
+                    i, cmd.command_type, cmd.data.rect_x, cmd.data.rect_y, cmd.data.clear_color, raw_hex);
+            }
             match cmd.command_type {
                 COMMAND_CLEAR => {
                     clear_color = unpack_color(cmd.data.clear_color);
+                    log::info!("Clear color: R={:.2}, G={:.2}, B={:.2}, A={:.2}", 
+                        clear_color[0], clear_color[1], clear_color[2], clear_color[3]);
                 }
                 COMMAND_RECTANGLE => {
-                    rectangles.push(RectangleData {
+                    let rect = RectangleData {
                         x: cmd.data.rect_x,
                         y: cmd.data.rect_y,
                         width: cmd.data.rect_width,
                         height: cmd.data.rect_height,
                         color: cmd.data.rect_color,
-                    });
+                    };
+                    // Log first few rectangles to see what we're rendering
+                    if rectangles.len() < 5 {
+                        log::info!("Rectangle {}: x={:.1}, y={:.1}, w={:.1}, h={:.1}, color=0x{:08X}", 
+                            rectangles.len(), rect.x, rect.y, rect.width, rect.height, rect.color);
+                    }
+                    rectangles.push(rect);
+                }
+                COMMAND_LINE => {
+                    // Convert line to rectangle (thick line)
+                    // For simplicity, we'll render lines as axis-aligned rectangles
+                    // A proper implementation would use rotation, but this works for most cases
+                    let x1 = cmd.data.line_x1;
+                    let y1 = cmd.data.line_y1;
+                    let x2 = cmd.data.line_x2;
+                    let y2 = cmd.data.line_y2;
+                    let thickness = cmd.data.line_thickness.max(1.0);
+                    let color = cmd.data.line_color;
+                    
+                    // Calculate line direction
+                    let dx = x2 - x1;
+                    let dy = y2 - y1;
+                    let length = (dx * dx + dy * dy).sqrt();
+                    
+                    if length > 0.0 {
+                        // For simplicity, render as a rectangle that covers the line
+                        // This is an approximation - proper line rendering would use rotation
+                        let min_x = x1.min(x2) - thickness * 0.5;
+                        let min_y = y1.min(y2) - thickness * 0.5;
+                        let max_x = x1.max(x2) + thickness * 0.5;
+                        let max_y = y1.max(y2) + thickness * 0.5;
+                        
+                        rectangles.push(RectangleData {
+                            x: min_x,
+                            y: min_y,
+                            width: max_x - min_x,
+                            height: max_y - min_y,
+                            color,
+                        });
+                    }
                 }
                 COMMAND_TEXT => {
+                    // Log text commands to see what text is being rendered
+                    if text_commands.len() < 10 {
+                        unsafe {
+                            let text_slice = std::slice::from_raw_parts(cmd.data.text_ptr, cmd.data.text_len);
+                            let text_str = String::from_utf8_lossy(text_slice);
+                            log::info!("Text command {}: x={:.1}, y={:.1}, size={:.1}, text='{}'", 
+                                text_commands.len(), cmd.data.text_x, cmd.data.text_y, cmd.data.text_size, text_str);
+                        }
+                    }
                     text_commands.push((cmd.data.text_x, cmd.data.text_y, cmd.data.text_size, cmd.data.text_color, cmd.data.text_ptr, cmd.data.text_len));
                 }
                 _ => {
@@ -241,6 +311,7 @@ impl RenderState {
             render_pass.set_pipeline(&self.render_pipeline);
             
             // Collect all rectangles (including text rectangles) into one batch
+            let num_command_rects = rectangles.len();
             let mut all_rectangles = rectangles;
             
             // Process text commands and convert to rectangles
@@ -285,6 +356,24 @@ impl RenderState {
             // Single draw call for all rectangles (rectangles + text)
             if !all_rectangles.is_empty() {
                 // Convert all rectangles to vertices
+                // Log window size for debugging
+                log::info!("Rendering {} rectangles ({} from commands, {} from text) with window size: {}x{}", 
+                    all_rectangles.len(), num_command_rects, all_rectangles.len() - num_command_rects, 
+                    self.size.width, self.size.height);
+                if let Some(first_rect) = all_rectangles.first() {
+                    log::info!("First rectangle: x={}, y={}, w={}, h={}", first_rect.x, first_rect.y, first_rect.width, first_rect.height);
+                }
+                // Log a few more rectangles to see variety (especially larger ones)
+                let mut large_rects_logged = 0;
+                for (i, rect) in all_rectangles.iter().enumerate() {
+                    if i < 5 || (rect.width > 10.0 && rect.height > 10.0 && large_rects_logged < 5) {
+                        log::info!("Rect[{}]: x={:.1}, y={:.1}, w={:.1}, h={:.1}, color=0x{:08X}", 
+                            i, rect.x, rect.y, rect.width, rect.height, rect.color);
+                        if rect.width > 10.0 && rect.height > 10.0 {
+                            large_rects_logged += 1;
+                        }
+                    }
+                }
                 let vertices = rectangles_to_vertices(&all_rectangles, self.size.width as f32, self.size.height as f32);
                 
                 // Create vertex buffer

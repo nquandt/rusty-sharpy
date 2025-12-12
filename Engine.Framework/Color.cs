@@ -43,10 +43,10 @@ public struct Color
     /// </summary>
     public Color(float r, float g, float b, float a = 1.0f)
     {
-        R = (byte)(Math.Clamp(r, 0.0f, 1.0f) * 255);
-        G = (byte)(Math.Clamp(g, 0.0f, 1.0f) * 255);
-        B = (byte)(Math.Clamp(b, 0.0f, 1.0f) * 255);
-        A = (byte)(Math.Clamp(a, 0.0f, 1.0f) * 255);
+        R = (byte)(System.Math.Clamp(r, 0.0f, 1.0f) * 255);
+        G = (byte)(System.Math.Clamp(g, 0.0f, 1.0f) * 255);
+        B = (byte)(System.Math.Clamp(b, 0.0f, 1.0f) * 255);
+        A = (byte)(System.Math.Clamp(a, 0.0f, 1.0f) * 255);
     }
     
     /// <summary>
@@ -66,6 +66,7 @@ public struct Color
     public static Color Yellow => new Color(255, 255, 0);
     public static Color Cyan => new Color(0, 255, 255);
     public static Color Magenta => new Color(255, 0, 255);
+    public static Color LightGray => new Color(200, 200, 200);
     public static Color Transparent => new Color(0, 0, 0, 0);
 }
 

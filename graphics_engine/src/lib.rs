@@ -12,6 +12,7 @@ use winit::application::ApplicationHandler;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId};
 use winit::event::WindowEvent;
+use winit::keyboard::{KeyCode, PhysicalKey};
 
 #[cfg(target_os = "windows")]
 use winit::platform::windows::{WindowAttributesExtWindows, EventLoopBuilderExtWindows};
@@ -70,7 +71,9 @@ pub struct WindowConfig {
 /// Command type constants
 pub const COMMAND_CLEAR: u32 = 0;
 pub const COMMAND_RECTANGLE: u32 = 1;
-pub const COMMAND_TEXT: u32 = 2;
+pub const COMMAND_LINE: u32 = 2;
+pub const COMMAND_TEXT: u32 = 3;
+pub const COMMAND_SPRITE: u32 = 4;
 
 /// Clear command data
 #[repr(C)]
@@ -117,7 +120,7 @@ pub struct TextData {
 /// Draw command data - all fields, use based on command_type
 /// This is a struct instead of union for C# compatibility
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 pub struct DrawCommandData {
     // Clear command fields
     pub clear_color: u32,
@@ -129,6 +132,25 @@ pub struct DrawCommandData {
     pub rect_height: f32,
     pub rect_color: u32,
     
+    // Line command fields
+    pub line_x1: f32,
+    pub line_y1: f32,
+    pub line_x2: f32,
+    pub line_y2: f32,
+    pub line_thickness: f32,
+    pub line_color: u32,
+    
+    // Sprite command fields
+    pub sprite_x: f32,
+    pub sprite_y: f32,
+    pub sprite_width: f32,
+    pub sprite_height: f32,
+    pub sprite_texture_id: u32,
+    pub sprite_source_x: f32,
+    pub sprite_source_y: f32,
+    pub sprite_source_width: f32,
+    pub sprite_source_height: f32,
+    
     // Text command fields
     pub text_x: f32,
     pub text_y: f32,
@@ -137,8 +159,8 @@ pub struct DrawCommandData {
     pub text_ptr: *const u8,
     pub text_len: usize,
     
-    // Padding to ensure consistent size (total: 48 bytes)
-    _padding: [u8; 0],
+    // Padding to ensure consistent size (total: 96 bytes)
+    pub _padding: [u8; 0],
 }
 
 /// Draw command
@@ -163,14 +185,36 @@ pub struct RenderContext {
 }
 
 // ============================================================================
+// KEYBOARD HELPERS
+// ============================================================================
+
+/// Convert winit KeyCode to u32 for FFI
+/// Note: winit 0.30 uses different key code names
+fn keycode_to_u32(code: KeyCode) -> u32 {
+    match code {
+        KeyCode::Space => 32,
+        KeyCode::KeyW => 87,
+        KeyCode::KeyS => 83,
+        KeyCode::Escape => 27,
+        _ => {
+            // Log unknown keys for debugging
+            log::debug!("Unknown key code: {:?}", code);
+            0
+        }
+    }
+}
+
+
+// ============================================================================
 // INITIALIZATION
 // ============================================================================
 
-// Window entry stores window, close flag, and render state
+// Window entry stores window, close flag, render state, and keyboard state
 struct WindowEntry {
     window: Arc<Mutex<Option<Window>>>,
     should_close: Arc<AtomicBool>,
     render_state: Arc<Mutex<Option<RenderState>>>,
+    keyboard_state: Arc<Mutex<std::collections::HashSet<u32>>>, // Set of pressed key codes
 }
 
 // Application handler for winit event loop
@@ -178,6 +222,7 @@ struct WindowApplicationHandler {
     window: Arc<Mutex<Option<Window>>>,
     should_close: Arc<AtomicBool>,
     render_state: Arc<Mutex<Option<RenderState>>>,
+    keyboard_state: Arc<Mutex<std::collections::HashSet<u32>>>,
     window_id: Option<WindowId>,
     window_attrs: Option<winit::window::WindowAttributes>,
     vsync: bool,
@@ -205,6 +250,11 @@ impl ApplicationHandler for WindowApplicationHandler {
                             }
                         }
                         
+                        // Clear keyboard state when window is created
+                        if let Ok(mut keys) = self.keyboard_state.lock() {
+                            keys.clear();
+                        }
+                        
                         if let Ok(mut opt) = self.window.lock() {
                             *opt = Some(window);
                         }
@@ -230,6 +280,39 @@ impl ApplicationHandler for WindowApplicationHandler {
                 if let Ok(mut rs) = self.render_state.lock() {
                     if let Some(ref mut state) = *rs {
                         state.resize(new_size);
+                    }
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                // Handle keyboard input
+                if let Ok(mut keys) = self.keyboard_state.lock() {
+                    let key_code = match event.physical_key {
+                        PhysicalKey::Code(code) => {
+                            let code_u32 = keycode_to_u32(code);
+                            if code_u32 != 0 {
+                                log::info!("Keyboard event: {:?} -> code {}", code, code_u32);
+                            } else {
+                                log::warn!("Unmapped key: {:?}", code);
+                            }
+                            code_u32
+                        }
+                        PhysicalKey::Unidentified(_) => {
+                            log::warn!("Unidentified physical key");
+                            0
+                        }
+                    };
+                    
+                    if key_code != 0 {
+                        match event.state {
+                            winit::event::ElementState::Pressed => {
+                                keys.insert(key_code);
+                                log::debug!("Key {} pressed, total keys: {}", key_code, keys.len());
+                            }
+                            winit::event::ElementState::Released => {
+                                keys.remove(&key_code);
+                                log::debug!("Key {} released, total keys: {}", key_code, keys.len());
+                            }
+                        }
                     }
                 }
             }
@@ -458,11 +541,13 @@ pub extern "C" fn window_create(config: WindowConfig) -> WindowHandle {
         let window_arc: Arc<Mutex<Option<Window>>> = Arc::new(Mutex::new(None));
         let should_close = Arc::new(AtomicBool::new(false));
         let render_state = Arc::new(Mutex::new(None));
+        let keyboard_state = Arc::new(Mutex::new(std::collections::HashSet::<u32>::new()));
         
         let entry = WindowEntry {
             window: window_arc.clone(),
             should_close: should_close.clone(),
             render_state: render_state.clone(),
+            keyboard_state: keyboard_state.clone(),
         };
         
         reg_inner.windows.insert(id, entry);
@@ -514,10 +599,12 @@ pub extern "C" fn window_create(config: WindowConfig) -> WindowHandle {
 
         // Create application handler with window attributes
         let vsync = config.vsync;
+        let keyboard_state_clone = keyboard_state.clone();
         let mut app_handler = WindowApplicationHandler {
             window: window_clone.clone(),
             should_close: should_close_clone.clone(),
             render_state: render_state.clone(),
+            keyboard_state: keyboard_state_clone.clone(),
             window_id: None,
             window_attrs: Some(window_attributes),
             vsync,
@@ -652,4 +739,81 @@ pub extern "C" fn window_set_title(
             Err(_) => ERROR_INVALID_PARAMETER,
         }
     }
+}
+
+// ============================================================================
+// TEXTURE FUNCTIONS
+// ============================================================================
+
+/// Load a texture from image data.
+/// 
+/// # Safety
+/// The data pointer must be valid for data_len bytes and contain valid image data.
+/// 
+/// # Arguments
+/// * `data` - Pointer to image data (PNG, JPEG, etc.)
+/// * `data_len` - Length of image data in bytes
+/// 
+/// # Returns
+/// Returns texture ID (non-zero) on success, 0 on failure.
+#[no_mangle]
+pub unsafe extern "C" fn texture_load(data: *const u8, data_len: usize) -> u32 {
+    if data.is_null() || data_len == 0 {
+        return 0;
+    }
+    
+    // For now, return error - we'll implement this after adding texture management
+    // This is a placeholder
+    log::warn!("texture_load not yet implemented");
+    0
+}
+
+/// Unload a texture.
+/// 
+/// # Arguments
+/// * `texture_id` - The texture ID to unload
+/// 
+/// # Returns
+/// Returns ERROR_SUCCESS (0) on success, error code on failure.
+#[no_mangle]
+pub extern "C" fn texture_unload(texture_id: u32) -> i32 {
+    if texture_id == 0 {
+        return ERROR_INVALID_PARAMETER;
+    }
+    
+    // For now, return error - we'll implement this after adding texture management
+    log::warn!("texture_unload not yet implemented");
+    ERROR_FAILED
+}
+
+// ============================================================================
+// KEYBOARD FUNCTIONS
+// ============================================================================
+
+/// Check if a key is currently pressed.
+/// 
+/// # Arguments
+/// * `handle` - The window handle
+/// * `key_code` - The key code to check (ASCII value, e.g., 87 for 'W')
+/// 
+/// # Returns
+/// Returns true if the key is pressed, false otherwise.
+#[no_mangle]
+pub extern "C" fn window_is_key_pressed(handle: WindowHandle, key_code: u32) -> bool {
+    if handle.value == 0 {
+        return false;
+    }
+    
+    let registry = get_registry();
+    let reg = registry.lock().unwrap();
+    
+    if let Some(reg_inner) = reg.as_ref() {
+        if let Some(entry) = reg_inner.windows.get(&handle.value) {
+            if let Ok(keys) = entry.keyboard_state.lock() {
+                return keys.contains(&key_code);
+            }
+        }
+    }
+    
+    false
 }
