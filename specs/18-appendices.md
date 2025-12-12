@@ -9,7 +9,7 @@
 | wgpu for graphics | Modern, cross-platform, Vulkan/Metal/DX12 |
 | Command buffer pattern | Minimal FFI, batching, zero-copy |
 | C# owns game loop | Flexibility, idiomatic, extensible |
-| LibraryImport | Modern, AOT-friendly, performant |
+| LibraryImport | Modern, AOT-friendly, performant (preferred over DllImport) |
 
 ## 18.2 References
 

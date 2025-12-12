@@ -158,14 +158,27 @@ pub extern "C" fn texture_destroy(handle: TextureHandle) {
 ```
 
 ```csharp
-// C# wraps handles in safe objects
+// C# native bindings (Engine.Framework.Native project - INTERNAL)
+// Uses LibraryImport for better performance and AOT support
+internal static partial class NativeMethods
+{
+    [LibraryImport(DllName, EntryPoint = "texture_create")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial TextureHandle texture_create(/* ... */);
+    
+    [LibraryImport(DllName, EntryPoint = "texture_destroy")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int texture_destroy(TextureHandle handle);
+}
+
+// C# public wrapper (Engine.Framework project - PUBLIC)
 public class Texture : IDisposable
 {
     internal uint Id { get; }
     
     public Texture(string path)
     {
-        Id = NativeMethods.texture_create(/* ... */);
+        Id = NativeMethods.texture_create(/* ... */).Value;
     }
     
     public void Dispose()
@@ -174,4 +187,6 @@ public class Texture : IDisposable
     }
 }
 ```
+
+**Encapsulation Pattern**: Native bindings are in `Engine.Framework.Native` (internal), public API is in `Engine.Framework` (public). Applications reference only the public API project.
 

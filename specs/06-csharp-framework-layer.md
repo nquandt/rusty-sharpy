@@ -2,33 +2,49 @@
 
 ## 6.1 Project Structure
 
+**Encapsulation Pattern**: Native bindings MUST be in a separate project with `internal` visibility. The public API project references the native project but exposes only safe abstractions.
+
 ```
-Engine.Framework/
+Engine.Framework.Native/          # Internal bindings project
+├── Generated/
+│   └── NativeMethods.g.cs        # Auto-generated, INTERNAL only
+└── Engine.Framework.Native.csproj
+
+Engine.Framework/                  # Public API project
 ├── Core/
-│   ├── GameApplication.cs     # Base application class
-│   ├── Window.cs               # Window wrapper
-│   ├── Scene.cs                # Scene base class
-│   └── GameTime.cs             # Delta time management
+│   ├── GameApplication.cs         # Base application class (PUBLIC)
+│   ├── Window.cs                  # Window wrapper (PUBLIC)
+│   ├── Scene.cs                   # Scene base class (PUBLIC)
+│   └── GameTime.cs                # Delta time management (PUBLIC)
 ├── Graphics/
-│   ├── Renderer.cs             # 2D drawing API
-│   ├── Camera.cs               # Camera system
-│   ├── Color.cs                # Color utilities
-│   └── Texture.cs              # Texture wrapper
+│   ├── Renderer.cs                # 2D drawing API (PUBLIC)
+│   ├── Camera.cs                  # Camera system (PUBLIC)
+│   ├── Color.cs                   # Color utilities (PUBLIC)
+│   └── Texture.cs                 # Texture wrapper (PUBLIC)
 ├── Input/
-│   ├── InputManager.cs         # Input state tracking
-│   ├── Keyboard.cs             # Keyboard input
-│   └── Mouse.cs                # Mouse input
+│   ├── InputManager.cs            # Input state tracking (PUBLIC)
+│   ├── Keyboard.cs                # Keyboard input (PUBLIC)
+│   └── Mouse.cs                   # Mouse input (PUBLIC)
 ├── Math/
-│   ├── Vector2.cs              # 2D vector
-│   ├── Rectangle.cs            # Rectangle struct
-│   └── Transform2D.cs         # 2D transform
+│   ├── Vector2.cs                 # 2D vector (PUBLIC)
+│   ├── Rectangle.cs               # Rectangle struct (PUBLIC)
+│   └── Transform2D.cs             # 2D transform (PUBLIC)
 ├── Resources/
-│   ├── ResourceManager.cs      # Asset loading
-│   ├── TextureAtlas.cs         # Sprite sheet support
-│   └── Font.cs                 # Font wrapper
-└── Generated/
-    └── NativeMethods.g.cs      # Auto-generated FFI
+│   ├── ResourceManager.cs         # Asset loading (PUBLIC)
+│   ├── TextureAtlas.cs             # Sprite sheet support (PUBLIC)
+│   └── Font.cs                     # Font wrapper (PUBLIC)
+└── Engine.Framework.csproj        # References Engine.Framework.Native
+
+YourApp/                            # Application project
+├── Program.cs
+└── YourApp.csproj                 # References Engine.Framework only
 ```
+
+**Key Principles:**
+1. `Engine.Framework.Native` contains all FFI bindings as `internal`
+2. `Engine.Framework` provides public safe wrappers
+3. Applications reference only `Engine.Framework`, never `Engine.Framework.Native`
+4. This ensures unsafe code is never directly accessible
 
 ## 6.2 GameApplication (Core Abstraction)
 

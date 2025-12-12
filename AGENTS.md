@@ -89,25 +89,41 @@ graphics_engine/
 
 ### C# Project Structure
 
+**IMPORTANT: Encapsulation Pattern**
+
+Native bindings MUST be in a separate project with `internal` visibility, and the public API in another project. This ensures:
+- Unsafe FFI code is never directly accessible
+- Only safe abstractions are public
+- Better separation of concerns
+- Easier maintenance and testing
+
 ```
-Engine.Framework/
+Engine.Framework.Native/          # Internal bindings project
+├── Generated/
+│   └── NativeMethods.g.cs         # Auto-generated, INTERNAL only
+└── Engine.Framework.Native.csproj
+
+Engine.Framework/                  # Public API project
 ├── Core/
-│   ├── GameApplication.cs
-│   ├── Window.cs
-│   └── Scene.cs
+│   ├── GameApplication.cs         # Public API
+│   ├── Window.cs                  # Public API
+│   └── Scene.cs                   # Public API
 ├── Graphics/
-│   ├── Renderer.cs
-│   ├── Camera.cs
-│   └── Color.cs
+│   ├── Renderer.cs                # Public API
+│   ├── Camera.cs                  # Public API
+│   └── Color.cs                   # Public API
 ├── Input/
-│   ├── InputManager.cs
-│   └── Keyboard.cs
+│   ├── InputManager.cs            # Public API
+│   └── Keyboard.cs                # Public API
 ├── Math/
-│   └── Vector2.cs
+│   └── Vector2.cs                 # Public API
 ├── Resources/
-│   └── ResourceManager.cs
-└── Generated/
-    └── NativeMethods.g.cs  # Auto-generated, don't edit
+│   └── ResourceManager.cs         # Public API
+└── Engine.Framework.csproj        # References Engine.Framework.Native
+
+YourApp/                           # Application project
+├── Program.cs
+└── YourApp.csproj                 # References Engine.Framework only
 ```
 
 ## Coding Standards
@@ -385,6 +401,7 @@ mod web_impl {
 
 4. **❌ Don't expose unsafe code to developers**
    - ✅ Wrap in safe abstractions
+   - ✅ Use separate projects: Native (internal) + Framework (public)
 
 5. **❌ Don't mix game logic with rendering**
    - ✅ Keep Rust kernel pure
@@ -394,6 +411,16 @@ mod web_impl {
 
 7. **❌ Don't ignore platform differences**
    - ✅ Use conditional compilation
+
+8. **❌ Don't put NativeMethods in the same project as public API**
+   - ✅ Use `Engine.Framework.Native` (internal) + `Engine.Framework` (public)
+   - ✅ Use `InternalsVisibleTo` to allow Framework to access Native internals
+   - ✅ Applications reference only Framework, never Native directly
+
+9. **❌ Don't use DllImport when LibraryImport is available**
+   - ✅ Use `LibraryImport` for better performance and AOT support (.NET 7+)
+   - ✅ Note: csbindgen doesn't support LibraryImport yet, so manually convert after generation
+   - ✅ Use `[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]` for C calling convention
 
 ## Getting Help
 

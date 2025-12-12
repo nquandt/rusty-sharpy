@@ -1,0 +1,197 @@
+# ============================================================================
+# Rust Build Artifacts
+# ============================================================================
+**/target/
+**/Cargo.lock
+
+# ============================================================================
+# C# Build Artifacts
+# ============================================================================
+**/bin/
+**/obj/
+**/[Bb]in/
+**/[Oo]bj/
+**/[Oo]ut/
+
+# Visual Studio / Rider / VS Code
+**/.vs/
+**/.vscode/
+**/.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.userprefs
+*.cache
+
+# Build results
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+x64/
+x86/
+[Ww][Ii][Nn]32/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+
+# ============================================================================
+# Generated Files
+# ============================================================================
+# csbindgen generated files (if auto-generated)
+**/Generated/NativeMethods.g.cs
+**/bindings.rs
+
+# ============================================================================
+# IDE and Editor Files
+# ============================================================================
+
+# Visual Studio Code
+.vscode/
+*.code-workspace
+
+# Visual Studio
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# JetBrains Rider
+.idea/
+*.sln.iml
+
+# Visual Studio for Mac
+*.pidb
+*.booproj
+*.userprefs
+
+# ============================================================================
+# OS-Specific Files
+# ============================================================================
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.cab
+*.msi
+*.msix
+*.msm
+*.msp
+*.lnk
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+.Spotlight-V100
+.Trashes
+
+# Linux
+*~
+.directory
+.Trash-*
+
+# ============================================================================
+# Test Results
+# ============================================================================
+**/TestResults/
+**/[Tt]est[Rr]esult*/
+**/[Bb]uild[Ll]og.*
+*.trx
+*.coverage
+*.coveragexml
+
+# ============================================================================
+# NuGet Packages
+# ============================================================================
+**/packages/
+*.nupkg
+*.snupkg
+**/project.lock.json
+**/project.fragment.lock.json
+**/artifacts/
+
+# ============================================================================
+# Temporary Files
+# ============================================================================
+*.tmp
+*.temp
+*.log
+*.swp
+*.swo
+*~
+
+# ============================================================================
+# Rust-specific
+# ============================================================================
+**/target/
+**/Cargo.lock
+*.pdb
+
+# ============================================================================
+# C# Specific
+# ============================================================================
+*.dll
+*.exe
+*.pdb
+*.cache
+*.ilk
+*.meta
+*.obj
+*.iobj
+*.pch
+*.pdb
+*.ipdb
+*.pgc
+*.pgd
+*.rsp
+*.sbr
+*.tlb
+*.tli
+*.tlh
+*.tmp
+*.tmp_proj
+*.log
+*.vspscc
+*.vssscc
+.builds
+*.pidb
+*.svclog
+*.scc
+
+# But keep native DLLs in source control for reference
+# (uncomment if you want to ignore them)
+# !**/calculator_engine/target/release/*.dll
+# !**/calculator_engine/target/release/*.so
+# !**/calculator_engine/target/release/*.dylib
+
+# ============================================================================
+# Documentation Build Outputs
+# ============================================================================
+**/_site/
+**/docs/_build/
+
+# ============================================================================
+# Environment Files
+# ============================================================================
+.env
+.env.local
+.env.*.local
+
+# ============================================================================
+# Backup Files
+# ============================================================================
+*.bak
+*.backup
+*.old
+

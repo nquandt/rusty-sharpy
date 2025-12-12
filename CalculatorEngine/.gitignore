@@ -1,0 +1,7 @@
+# C# Build outputs
+bin/
+obj/
+*.user
+*.suo
+*.cache
+
