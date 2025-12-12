@@ -1,6 +1,6 @@
-# CalculatorEngine.Native
+# Engine.Framework.Native
 
-This project contains the internal native method bindings for the Calculator Engine.
+This project contains the internal native method bindings for the Rusty Sharpy Graphics Engine.
 
 ## LibraryImport Usage
 
@@ -19,14 +19,14 @@ This project uses `LibraryImport` instead of `DllImport` for better performance 
 **Old (DllImport):**
 ```csharp
 [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-internal static extern int calculator_add(int a, int b);
+internal static extern int window_create(WindowConfig config);
 ```
 
 **New (LibraryImport):**
 ```csharp
-[LibraryImport(DllName, EntryPoint = "calculator_add")]
+[LibraryImport(DllName, EntryPoint = "window_create")]
 [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-internal static partial int calculator_add(int a, int b);
+internal static partial WindowHandle window_create(WindowConfig config);
 ```
 
 ### csbindgen Support
@@ -54,13 +54,16 @@ For guaranteed compatibility with Rust's `#[repr(C)]` structs, use `LayoutKind.E
 
 ```csharp
 [StructLayout(LayoutKind.Explicit)]
-internal struct CalculatorResult
+internal struct WindowConfig
 {
     [FieldOffset(0)]
-    internal int error_code;  // i32 = 4 bytes
+    internal unsafe byte* title;  // *const u8 = 8 bytes (64-bit)
     
-    [FieldOffset(4)]  // Next field starts after 4 bytes
-    internal int result;  // i32 = 4 bytes
+    [FieldOffset(8)]  // Next field starts after 8 bytes
+    internal nuint title_len;  // usize = 8 bytes
+    
+    [FieldOffset(16)]  // Next field starts after 16 bytes
+    internal uint width;  // u32 = 4 bytes
 }
 ```
 
@@ -74,4 +77,3 @@ This explicitly controls the memory layout to match Rust's `#[repr(C)]` struct e
 - **AOT Support**: Works with Native AOT compilation
 - **Trimming Support**: Better compatibility with .NET trimming
 - **Type Safety**: Improved compile-time checking
-

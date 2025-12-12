@@ -1,8 +1,8 @@
 @echo off
-REM Build script for Calculator Demo (Windows)
+REM Build script for Graphics Engine (Windows)
 
 echo Building Rust library...
-cd calculator_engine
+cd graphics_engine
 cargo build --release
 if %ERRORLEVEL% NEQ 0 (
     echo Rust build failed!
@@ -11,12 +11,12 @@ if %ERRORLEVEL% NEQ 0 (
 cd ..
 
 echo Building C# application...
-dotnet build CalculatorApp.sln --configuration Release
+dotnet build GraphicsEngine.sln --configuration Release
 if %ERRORLEVEL% NEQ 0 (
     echo C# build failed!
     exit /b %ERRORLEVEL%
 )
 
 echo Build complete!
-echo Run with: dotnet run --project CalculatorApp\CalculatorApp.csproj
+echo Run with: dotnet run --project DemoApp\DemoApp.csproj
 

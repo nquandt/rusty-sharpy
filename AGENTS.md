@@ -299,7 +299,7 @@ Rust has two standard test organization patterns:
 
 ```rust
 // tests/integration_tests.rs - Integration tests
-use calculator_engine::{calculator_add, CalculatorResult, ERROR_SUCCESS};
+use graphics_engine::{window_create, WindowConfig, WindowHandle, ERROR_SUCCESS};
 
 #[test]
 fn test_add_basic() {

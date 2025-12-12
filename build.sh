@@ -1,16 +1,16 @@
 #!/bin/bash
-# Build script for Calculator Demo
+# Build script for Graphics Engine
 
 set -e
 
 echo "Building Rust library..."
-cd calculator_engine
+cd graphics_engine
 cargo build --release
 cd ..
 
 echo "Building C# application..."
-dotnet build CalculatorApp.sln --configuration Release
+dotnet build GraphicsEngine.sln --configuration Release
 
 echo "Build complete!"
-echo "Run with: dotnet run --project CalculatorApp/CalculatorApp.csproj"
+echo "Run with: dotnet run --project DemoApp/DemoApp.csproj"
 

@@ -8,7 +8,7 @@
   </PropertyGroup>
   
   <ItemGroup>
-    <ProjectReference Include="..\CalculatorEngine\CalculatorEngine.csproj" />
+    <ProjectReference Include="..\Engine.Framework\Engine.Framework.csproj" />
   </ItemGroup>
 
 </Project>

@@ -7,10 +7,10 @@ fn main() {
     
     Builder::default()
         .input_extern_file("src/lib.rs")
-        .csharp_dll_name("calculator_engine")
-        .csharp_namespace("CalculatorApp")
+        .csharp_dll_name("graphics_engine")
+        .csharp_namespace("Engine.Framework.Native")
         .csharp_class_name("NativeMethods")
-        .csharp_class_accessibility("public")
+        .csharp_class_accessibility("internal")
         .generate_csharp_file(out_dir.join("NativeMethods.g.cs"))
         .unwrap();
     

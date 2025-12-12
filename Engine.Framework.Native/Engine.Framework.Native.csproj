@@ -18,26 +18,26 @@
     <DefineConstants>OSX</DefineConstants>
   </PropertyGroup>
   
-  <!-- Allow CalculatorEngine project to access internal members -->
-  <ItemGroup>
-    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
-      <_Parameter1>CalculatorEngine</_Parameter1>
-    </AssemblyAttribute>
-  </ItemGroup>
+    <!-- Allow Engine.Framework project to access internal members -->
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+        <_Parameter1>Engine.Framework</_Parameter1>
+      </AssemblyAttribute>
+    </ItemGroup>
   
   <ItemGroup>
     <!-- Copy Rust library to output directory -->
-    <None Include="..\calculator_engine\target\release\calculator_engine.dll" Condition="'$(OS)' == 'Windows_NT'">
+    <None Include="..\graphics_engine\target\release\graphics_engine.dll" Condition="'$(OS)' == 'Windows_NT'">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <Link>calculator_engine.dll</Link>
+      <Link>graphics_engine.dll</Link>
     </None>
-    <None Include="..\calculator_engine\target\release\libcalculator_engine.so" Condition="'$(OS)' != 'Windows_NT' AND '$(OS)' != 'Darwin'">
+    <None Include="..\graphics_engine\target\release\libgraphics_engine.so" Condition="'$(OS)' != 'Windows_NT' AND '$(OS)' != 'Darwin'">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <Link>libcalculator_engine.so</Link>
+      <Link>libgraphics_engine.so</Link>
     </None>
-    <None Include="..\calculator_engine\target\release\libcalculator_engine.dylib" Condition="'$(OS)' == 'Darwin'">
+    <None Include="..\graphics_engine\target\release\libgraphics_engine.dylib" Condition="'$(OS)' == 'Darwin'">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <Link>libcalculator_engine.dylib</Link>
+      <Link>libgraphics_engine.dylib</Link>
     </None>
   </ItemGroup>
 

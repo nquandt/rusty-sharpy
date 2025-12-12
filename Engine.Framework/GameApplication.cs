@@ -1,0 +1,203 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using Engine.Framework.Native;
+
+namespace Engine.Framework;
+
+/// <summary>
+/// Base class for all applications using the graphics engine.
+/// Manages the main game loop and window lifecycle.
+/// </summary>
+public abstract class GameApplication : IDisposable
+{
+    private readonly List<Window> _windows = new();
+    private bool _disposed;
+    private bool _running;
+    private readonly Stopwatch _frameTimer = Stopwatch.StartNew();
+    private double _lastFrameTime;
+    
+    /// <summary>
+    /// Gets whether the application is currently running.
+    /// </summary>
+    protected bool Running => _running && !_disposed;
+    
+    /// <summary>
+    /// Gets the collection of all windows.
+    /// </summary>
+    protected IReadOnlyList<Window> Windows => _windows;
+    
+    protected GameApplication()
+    {
+        var result = NativeMethods.engine_initialize();
+        if (result != NativeMethods.ERROR_SUCCESS)
+        {
+            throw new InvalidOperationException(
+                $"Failed to initialize graphics engine: error code {result}");
+        }
+    }
+    
+    // ========================================================================
+    // LIFECYCLE METHODS - Override these in your game
+    // ========================================================================
+    
+    /// <summary>
+    /// Called once when the application starts.
+    /// Create windows and load resources here.
+    /// </summary>
+    protected virtual void OnInitialize() { }
+    
+    /// <summary>
+    /// Called every frame. Implement game logic here.
+    /// </summary>
+    /// <param name="deltaTime">Time since last frame in seconds</param>
+    protected virtual void OnUpdate(float deltaTime) { }
+    
+    /// <summary>
+    /// Called once when the application shuts down.
+    /// Cleanup resources here.
+    /// </summary>
+    protected virtual void OnShutdown() { }
+    
+    // ========================================================================
+    // WINDOW MANAGEMENT
+    // ========================================================================
+    
+    /// <summary>
+    /// Creates a new window with the specified configuration.
+    /// </summary>
+    protected Window CreateWindow(
+        string title,
+        int width,
+        int height,
+        bool resizable = true,
+        bool vsync = true)
+    {
+        var window = new Window(title, width, height, resizable, vsync);
+        _windows.Add(window);
+        return window;
+    }
+    
+    /// <summary>
+    /// Destroys a window and removes it from the application.
+    /// </summary>
+    protected void DestroyWindow(Window window)
+    {
+        _windows.Remove(window);
+        window.Dispose();
+    }
+    
+    // ========================================================================
+    // MAIN LOOP
+    // ========================================================================
+    
+    /// <summary>
+    /// Main game loop. Runs until Exit() is called or all windows are closed.
+    /// </summary>
+    public virtual void Run()
+    {
+        if (_disposed)
+        {
+            throw new ObjectDisposedException(nameof(GameApplication));
+        }
+        
+        Initialize();
+        
+        _running = true;
+        _frameTimer.Restart();
+        _lastFrameTime = 0;
+        
+        while (_running && _windows.Count > 0)
+        {
+            var deltaTime = CalculateDeltaTime();
+            
+            // Poll events for all windows
+            var anyWindowOpen = false;
+            foreach (var window in _windows.ToArray())
+            {
+                if (window.PollEvents())
+                {
+                    anyWindowOpen = true;
+                }
+                else
+                {
+                    // Window wants to close
+                    DestroyWindow(window);
+                }
+            }
+            
+            if (!anyWindowOpen)
+            {
+                _running = false;
+                break;
+            }
+            
+            Update((float)deltaTime);
+            
+            // TODO: Render windows when rendering is implemented
+        }
+        
+        Shutdown();
+    }
+    
+    /// <summary>
+    /// Stops the application, causing Run() to exit.
+    /// </summary>
+    public void Exit()
+    {
+        _running = false;
+    }
+    
+    // ========================================================================
+    // PRIVATE IMPLEMENTATION
+    // ========================================================================
+    
+    private void Initialize()
+    {
+        OnInitialize();
+    }
+    
+    private void Update(double deltaTime)
+    {
+        OnUpdate((float)deltaTime);
+    }
+    
+    private void Shutdown()
+    {
+        OnShutdown();
+        
+        foreach (var window in _windows.ToArray())
+        {
+            window.Dispose();
+        }
+        
+        _windows.Clear();
+    }
+    
+    private double CalculateDeltaTime()
+    {
+        var currentTime = _frameTimer.Elapsed.TotalSeconds;
+        var deltaTime = currentTime - _lastFrameTime;
+        _lastFrameTime = currentTime;
+        return deltaTime;
+    }
+    
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        
+        if (_running)
+        {
+            Exit();
+            Shutdown();
+        }
+        
+        NativeMethods.engine_shutdown();
+        _disposed = true;
+        GC.SuppressFinalize(this);
+    }
+}
+

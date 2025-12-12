@@ -4,10 +4,11 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   
   <ItemGroup>
-    <ProjectReference Include="..\CalculatorEngine.Native\CalculatorEngine.Native.csproj" />
+    <ProjectReference Include="..\Engine.Framework.Native\Engine.Framework.Native.csproj" />
   </ItemGroup>
 
 </Project>

@@ -171,9 +171,9 @@ Icon
 
 # But keep native DLLs in source control for reference
 # (uncomment if you want to ignore them)
-# !**/calculator_engine/target/release/*.dll
-# !**/calculator_engine/target/release/*.so
-# !**/calculator_engine/target/release/*.dylib
+# !**/graphics_engine/target/release/*.dll
+# !**/graphics_engine/target/release/*.so
+# !**/graphics_engine/target/release/*.dylib
 
 # ============================================================================
 # Documentation Build Outputs
