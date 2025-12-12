@@ -146,9 +146,7 @@ impl RenderState {
     }
     
     pub fn render(&mut self, command_count: usize) -> Result<(), String> {
-        if command_count == 0 {
-            return Ok(());
-        }
+        log::info!("Render called with command_count: {}", command_count);
         
         let output = self
             .surface
@@ -159,6 +157,42 @@ impl RenderState {
             .texture
             .create_view(&TextureViewDescriptor::default());
         
+        // Process commands first to determine clear color and collect rectangles
+        let commands = unsafe {
+            std::slice::from_raw_parts(self.command_buffer_ptr, command_count)
+        };
+        
+        // Find clear command
+        let mut clear_color = [0.0, 0.0, 0.0, 1.0]; // Default to black
+        let mut rectangles = Vec::new();
+        
+        for (i, cmd) in commands.iter().enumerate() {
+            log::debug!("Command {}: type={}", i, cmd.command_type);
+            match cmd.command_type {
+                COMMAND_CLEAR => {
+                    clear_color = unpack_color(cmd.data.clear_color);
+                    log::debug!("Clear command: color={:?}", clear_color);
+                }
+                COMMAND_RECTANGLE => {
+                    rectangles.push(RectangleData {
+                        x: cmd.data.rect_x,
+                        y: cmd.data.rect_y,
+                        width: cmd.data.rect_width,
+                        height: cmd.data.rect_height,
+                        color: cmd.data.rect_color,
+                    });
+                    log::debug!("Rectangle command: x={}, y={}, w={}, h={}, color={}", 
+                        cmd.data.rect_x, cmd.data.rect_y, cmd.data.rect_width, cmd.data.rect_height, cmd.data.rect_color);
+                }
+                _ => {
+                    log::warn!("Unknown command type: {}", cmd.command_type);
+                }
+            }
+        }
+        
+        log::info!("Processed {} commands: {} rectangles, clear_color={:?}", command_count, rectangles.len(), clear_color);
+        
+        // Now create encoder and render pass with the correct clear color
         let mut encoder = self
             .device
             .create_command_encoder(&CommandEncoderDescriptor {
@@ -166,73 +200,60 @@ impl RenderState {
             });
         
         {
-            // Process commands and render
-            let commands = unsafe {
-                std::slice::from_raw_parts(self.command_buffer_ptr, command_count)
-            };
+            let mut render_pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("Render Pass"),
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::Clear(Color {
+                            r: clear_color[0] as f64,
+                            g: clear_color[1] as f64,
+                            b: clear_color[2] as f64,
+                            a: clear_color[3] as f64,
+                        }),
+                        store: StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+            });
             
-            // Find clear command
-            let mut clear_color = [0.0, 0.0, 0.0, 1.0];
-            let mut rectangles = Vec::new();
-            
-            for cmd in commands {
-                match cmd.command_type {
-                    COMMAND_CLEAR => {
-                        clear_color = unpack_color(cmd.data.clear_color);
+            // Render rectangles if any
+            if !rectangles.is_empty() {
+                log::info!("Rendering {} rectangles", rectangles.len());
+                render_pass.set_pipeline(&self.render_pipeline);
+                
+                // Set viewport to match window size (important for proper rendering)
+                render_pass.set_viewport(0.0, 0.0, self.size.width as f32, self.size.height as f32, 0.0, 1.0);
+                
+                // Convert rectangles to vertices
+                let vertices = rectangles_to_vertices(&rectangles, self.size.width as f32, self.size.height as f32);
+                log::info!("Generated {} vertices for rectangles", vertices.len());
+                
+                // Log first few vertices for debugging
+                if !vertices.is_empty() {
+                    log::info!("First vertex: position={:?}, color={:?}", vertices[0].position, vertices[0].color);
+                    if vertices.len() >= 3 {
+                        log::info!("First 3 vertices: {:?}, {:?}, {:?}", 
+                            vertices[0].position, vertices[1].position, vertices[2].position);
                     }
-                    COMMAND_RECTANGLE => {
-                        rectangles.push(RectangleData {
-                            x: cmd.data.rect_x,
-                            y: cmd.data.rect_y,
-                            width: cmd.data.rect_width,
-                            height: cmd.data.rect_height,
-                            color: cmd.data.rect_color,
-                        });
-                    }
-                    _ => {}
                 }
-            }
-            
-            // Render clear and rectangles
-            {
-                let mut render_pass = encoder.begin_render_pass(&RenderPassDescriptor {
-                    label: Some("Render Pass"),
-                    color_attachments: &[Some(RenderPassColorAttachment {
-                        view: &view,
-                        resolve_target: None,
-                        ops: Operations {
-                            load: LoadOp::Clear(Color {
-                                r: clear_color[0] as f64,
-                                g: clear_color[1] as f64,
-                                b: clear_color[2] as f64,
-                                a: clear_color[3] as f64,
-                            }),
-                            store: StoreOp::Store,
-                        },
-                        depth_slice: None,
-                    })],
-                    depth_stencil_attachment: None,
-                    occlusion_query_set: None,
-                    timestamp_writes: None,
+                
+                // Create vertex buffer
+                let vertex_buffer = self.device.create_buffer_init(&util::BufferInitDescriptor {
+                    label: Some("Rectangle Vertex Buffer"),
+                    contents: bytemuck::cast_slice(&vertices),
+                    usage: BufferUsages::VERTEX,
                 });
                 
-                // Render rectangles if any
-                if !rectangles.is_empty() {
-                    render_pass.set_pipeline(&self.render_pipeline);
-                    
-                    // Convert rectangles to vertices
-                    let vertices = rectangles_to_vertices(&rectangles, self.size.width as f32, self.size.height as f32);
-                    
-                    // Create vertex buffer
-                    let vertex_buffer = self.device.create_buffer_init(&util::BufferInitDescriptor {
-                        label: Some("Rectangle Vertex Buffer"),
-                        contents: bytemuck::cast_slice(&vertices),
-                        usage: BufferUsages::VERTEX,
-                    });
-                    
-                    render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
-                    render_pass.draw(0..vertices.len() as u32, 0..1);
-                }
+                render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
+                render_pass.draw(0..vertices.len() as u32, 0..1);
+                log::info!("Issued draw call for {} vertices", vertices.len());
+            } else {
+                log::warn!("No rectangles to render!");
             }
         }
         
@@ -295,7 +316,7 @@ fn create_render_pipeline(device: &Device, config: &SurfaceConfiguration) -> Ren
             topology: PrimitiveTopology::TriangleList,
             strip_index_format: None,
             front_face: FrontFace::Ccw,
-            cull_mode: Some(Face::Back),
+            cull_mode: None, // Disable culling for now to see if that's the issue
             polygon_mode: PolygonMode::Fill,
             unclipped_depth: false,
             conservative: false,
@@ -315,15 +336,20 @@ fn create_render_pipeline(device: &Device, config: &SurfaceConfiguration) -> Ren
 fn rectangles_to_vertices(rects: &[RectangleData], window_width: f32, window_height: f32) -> Vec<Vertex> {
     let mut vertices = Vec::with_capacity(rects.len() * 6);
     
-    for rect in rects {
+        for rect in rects {
         let color = unpack_color(rect.color);
         
         // Convert from screen coordinates (top-left origin) to NDC (bottom-left origin, -1 to 1)
         // Convert to NDC coordinates (-1 to 1, with origin at center)
+        // Screen: (0,0) at top-left, (width, height) at bottom-right
+        // NDC: (-1,-1) at bottom-left, (1,1) at top-right
         let x0 = (rect.x / window_width) * 2.0 - 1.0;
-        let y0 = 1.0 - (rect.y / window_height) * 2.0; // Flip Y
+        let y0 = 1.0 - (rect.y / window_height) * 2.0; // Flip Y: screen top=0 -> NDC top=1
         let x1 = ((rect.x + rect.width) / window_width) * 2.0 - 1.0;
         let y1 = 1.0 - ((rect.y + rect.height) / window_height) * 2.0; // Flip Y
+        
+        log::debug!("Rectangle: screen=({}, {}) size=({}, {}) -> NDC=({}, {}) to ({}, {})", 
+            rect.x, rect.y, rect.width, rect.height, x0, y0, x1, y1);
         
         // Triangle 1: top-left, top-right, bottom-left
         vertices.push(Vertex {

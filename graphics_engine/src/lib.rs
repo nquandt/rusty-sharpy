@@ -298,6 +298,7 @@ pub unsafe extern "C" fn window_end_frame(handle: WindowHandle, context: *mut Re
     }
     
     let command_count = (*context).command_count;
+    log::info!("window_end_frame: command_count={}", command_count);
     
     // Free the context box
     let _ = Box::from_raw(context);
