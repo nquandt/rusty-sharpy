@@ -137,7 +137,8 @@ public unsafe sealed class Renderer : IDisposable
         cmd.data.rect_height = height;
         cmd.data.rect_color = color.ToUInt32();
         
-        // Debug logging for first few rectangles - also log raw bytes
+        // Debug logging - only compiled in DEBUG builds
+#if DEBUG
         if (_commandCount < 5)
         {
             unsafe
@@ -154,6 +155,7 @@ public unsafe sealed class Renderer : IDisposable
                 }
             }
         }
+#endif
         
         _commandCount++;
     }
@@ -279,7 +281,9 @@ public unsafe sealed class Renderer : IDisposable
         if (_context != null)
         {
             _context->command_count = (nuint)_commandCount;
+#if DEBUG
             Console.WriteLine($"C# Renderer.Dispose: Setting command_count={_commandCount}, capacity={_commandCapacity}");
+#endif
         }
         
         // Don't free text buffers here - they're read by Rust during end_frame

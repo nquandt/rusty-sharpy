@@ -12,7 +12,7 @@ use winit::application::ApplicationHandler;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId};
 use winit::event::WindowEvent;
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::keyboard::{KeyCode, PhysicalKey, Key::Named, NamedKey};
 
 #[cfg(target_os = "windows")]
 use winit::platform::windows::{WindowAttributesExtWindows, EventLoopBuilderExtWindows};
@@ -196,8 +196,11 @@ fn keycode_to_u32(code: KeyCode) -> u32 {
         KeyCode::KeyW => 87,
         KeyCode::KeyS => 83,
         KeyCode::Escape => 27,
+        KeyCode::ArrowUp => 38,
+        KeyCode::ArrowDown => 40,
         _ => {
             // Log unknown keys for debugging
+            #[cfg(any(debug_assertions, feature = "verbose-logging"))]
             log::debug!("Unknown key code: {:?}", code);
             0
         }
@@ -290,15 +293,43 @@ impl ApplicationHandler for WindowApplicationHandler {
                         PhysicalKey::Code(code) => {
                             let code_u32 = keycode_to_u32(code);
                             if code_u32 != 0 {
-                                log::info!("Keyboard event: {:?} -> code {}", code, code_u32);
+                                #[cfg(any(debug_assertions, feature = "verbose-logging"))]
+                                log::debug!("Keyboard event: {:?} -> code {}", code, code_u32);
+                                code_u32
                             } else {
-                                log::warn!("Unmapped key: {:?}", code);
+                                // If physical key not mapped, try logical key as fallback (for arrow keys)
+                                let logical_code = match event.logical_key {
+                                    Named(NamedKey::ArrowUp) => 38,
+                                    Named(NamedKey::ArrowDown) => 40,
+                                    _ => 0
+                                };
+                                if logical_code != 0 {
+                                    #[cfg(any(debug_assertions, feature = "verbose-logging"))]
+                                    log::debug!("Keyboard event (logical fallback): {:?} -> code {}", event.logical_key, logical_code);
+                                    logical_code
+                                } else {
+                                    #[cfg(any(debug_assertions, feature = "verbose-logging"))]
+                                    log::debug!("Unmapped key: {:?}", code);
+                                    0
+                                }
                             }
-                            code_u32
                         }
                         PhysicalKey::Unidentified(_) => {
-                            log::warn!("Unidentified physical key");
-                            0
+                            // Fallback to logical key for unidentifiable physical keys (e.g., arrow keys on some systems)
+                            let code_u32 = match event.logical_key {
+                                Named(NamedKey::ArrowUp) => 38,
+                                Named(NamedKey::ArrowDown) => 40,
+                                _ => {
+                                    #[cfg(any(debug_assertions, feature = "verbose-logging"))]
+                                    log::debug!("Unmapped logical key: {:?}", event.logical_key);
+                                    0
+                                }
+                            };
+                            if code_u32 != 0 {
+                                #[cfg(any(debug_assertions, feature = "verbose-logging"))]
+                                log::debug!("Keyboard event (logical): {:?} -> code {}", event.logical_key, code_u32);
+                            }
+                            code_u32
                         }
                     };
                     
@@ -306,10 +337,12 @@ impl ApplicationHandler for WindowApplicationHandler {
                         match event.state {
                             winit::event::ElementState::Pressed => {
                                 keys.insert(key_code);
+                                #[cfg(any(debug_assertions, feature = "verbose-logging"))]
                                 log::debug!("Key {} pressed, total keys: {}", key_code, keys.len());
                             }
                             winit::event::ElementState::Released => {
                                 keys.remove(&key_code);
+                                #[cfg(any(debug_assertions, feature = "verbose-logging"))]
                                 log::debug!("Key {} released, total keys: {}", key_code, keys.len());
                             }
                         }
@@ -405,7 +438,8 @@ pub unsafe extern "C" fn window_end_frame(handle: WindowHandle, context: *mut Re
     }
     
     let command_count = (*context).command_count;
-    log::info!("window_end_frame: command_count={}", command_count);
+    #[cfg(any(debug_assertions, feature = "verbose-logging"))]
+    log::debug!("window_end_frame: command_count={}", command_count);
     
     // Free the context box
     let _ = Box::from_raw(context);
@@ -468,9 +502,12 @@ fn get_registry() -> &'static Mutex<Option<WindowRegistry>> {
 #[no_mangle]
 pub extern "C" fn engine_initialize() -> i32 {
     // Initialize logging
-    let _ = env_logger::Builder::from_default_env()
-        .filter_level(log::LevelFilter::Info)
-        .try_init();
+    #[cfg(feature = "verbose-logging")]
+    {
+        let _ = env_logger::Builder::from_default_env()
+            .filter_level(log::LevelFilter::Info)
+            .try_init();
+    }
     
     // Initialize window registry
     get_registry();
@@ -517,7 +554,8 @@ pub extern "C" fn window_create(config: WindowConfig) -> WindowHandle {
             }
         };
 
-        log::info!(
+        #[cfg(any(debug_assertions, feature = "verbose-logging"))]
+        log::debug!(
             "Creating window: title='{}', size={}x{}, resizable={}",
             title,
             config.width,
@@ -617,7 +655,8 @@ pub extern "C" fn window_create(config: WindowConfig) -> WindowHandle {
             });
         });
         
-        log::info!("Window created with ID: {} (event loop running in background)", id);
+        #[cfg(any(debug_assertions, feature = "verbose-logging"))]
+        log::debug!("Window created with ID: {} (event loop running in background)", id);
         WindowHandle { value: id }
     }
 }
@@ -640,7 +679,8 @@ pub extern "C" fn window_destroy(handle: WindowHandle) -> i32 {
     
     if let Some(reg_inner) = reg.as_mut() {
         if reg_inner.windows.remove(&handle.value).is_some() {
-            log::info!("Destroyed window: {}", handle.value);
+            #[cfg(any(debug_assertions, feature = "verbose-logging"))]
+            log::debug!("Destroyed window: {}", handle.value);
             ERROR_SUCCESS
         } else {
             log::warn!("Attempted to destroy invalid window: {}", handle.value);
@@ -712,7 +752,8 @@ pub extern "C" fn window_set_title(
         let title_slice = std::slice::from_raw_parts(title, title_len);
         match std::str::from_utf8(title_slice) {
             Ok(s) => {
-                log::info!("Setting window {} title to: {}", handle.value, s);
+                #[cfg(any(debug_assertions, feature = "verbose-logging"))]
+                log::debug!("Setting window {} title to: {}", handle.value, s);
                 
                 // Set the window title
                 let registry = get_registry();

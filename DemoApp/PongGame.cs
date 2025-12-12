@@ -31,15 +31,21 @@ class PongGame : GameApplication
     private bool _gameStarted;
     private bool _gamePaused;
     private float _countdown;
+    private float _gameTime; // Track game time for ball speed increase
+    private int _totalHits; // Track paddle hits for speed increase
     
     protected override void OnInitialize()
     {
+#if DEBUG
         Console.WriteLine("Initializing Pong game...");
         Console.WriteLine("NOTE: Make sure the game window has focus for keyboard input to work!");
         Console.WriteLine("Click on the window if keyboard input doesn't respond.");
+#endif
         
-        _window = CreateWindow("Rusty Sharpy - Pong", 1200, 800, resizable: false, vsync: true);
+        _window = CreateWindow("Rusty Sharpy - Pong", 1200, 800, resizable: false, vsync: false);
+#if DEBUG
         Console.WriteLine($"Window created with ID: {_window.Id}");
+#endif
         
         _keyboard = new Keyboard(_window);
         
@@ -74,6 +80,8 @@ class PongGame : GameApplication
         _gameStarted = false;
         _gamePaused = false;
         _countdown = 1.0f; // Shorter countdown for faster start
+        _gameTime = 0.0f;
+        _totalHits = 0;
     }
     
     protected override void OnUpdate(float deltaTime)
@@ -92,11 +100,21 @@ class PongGame : GameApplication
             {
                 _leftPaddlePos.Y += PADDLE_SPEED * deltaTime;
             }
-            if (_keyboard?.IsKeyDown(Key.Up) == true)
+            var upPressed = _keyboard?.IsKeyDown(Key.Up) == true;
+            var downPressed = _keyboard?.IsKeyDown(Key.Down) == true;
+            
+#if DEBUG
+            if (upPressed || downPressed)
+            {
+                Console.WriteLine($"Arrow keys - Up: {upPressed}, Down: {downPressed}, Right paddle Y: {_rightPaddlePos.Y}");
+            }
+#endif
+            
+            if (upPressed)
             {
                 _rightPaddlePos.Y -= PADDLE_SPEED * deltaTime;
             }
-            if (_keyboard?.IsKeyDown(Key.Down) == true)
+            if (downPressed)
             {
                 _rightPaddlePos.Y += PADDLE_SPEED * deltaTime;
             }
@@ -107,8 +125,10 @@ class PongGame : GameApplication
         }
         catch (Exception ex)
         {
+#if DEBUG
             Console.WriteLine($"Update error: {ex}");
             Console.WriteLine($"Stack trace: {ex.StackTrace}");
+#endif
         }
         
         // Handle game start/pause
@@ -144,6 +164,20 @@ class PongGame : GameApplication
         // Update ball if game is started and not paused
         if (_gameStarted && !_gamePaused && _countdown <= 0)
         {
+            // Increase game time
+            _gameTime += deltaTime;
+            
+            // Gradually increase ball speed over time (every 5 seconds, increase by 5%)
+            var speedMultiplier = 1.0f + (_gameTime / 5.0f) * 0.05f;
+            var currentSpeed = _ballVelocity.Length;
+            var baseSpeed = BALL_SPEED * speedMultiplier;
+            
+            // Ensure ball maintains direction but increases speed
+            if (currentSpeed < baseSpeed)
+            {
+                _ballVelocity = _ballVelocity.Normalized() * baseSpeed;
+            }
+            
             _ballPos += _ballVelocity * deltaTime;
             
             // Ball collision with top/bottom walls
@@ -166,6 +200,12 @@ class PongGame : GameApplication
                 var normalizedHit = hitPos / (PADDLE_HEIGHT / 2);
                 _ballVelocity.Y += normalizedHit * 100.0f;
                 _ballPos.X = PADDLE_MARGIN + PADDLE_WIDTH;
+                
+                // Increase speed slightly on each paddle hit (2% per hit)
+                _totalHits++;
+                var hitSpeedMultiplier = 1.0f + (_totalHits * 0.02f);
+                var newSpeed = _ballVelocity.Length * hitSpeedMultiplier;
+                _ballVelocity = _ballVelocity.Normalized() * newSpeed;
             }
             
             // Ball collision with right paddle
@@ -181,10 +221,16 @@ class PongGame : GameApplication
                 var normalizedHit = hitPos / (PADDLE_HEIGHT / 2);
                 _ballVelocity.Y += normalizedHit * 100.0f;
                 _ballPos.X = 1200 - PADDLE_MARGIN - PADDLE_WIDTH - BALL_SIZE;
+                
+                // Increase speed slightly on each paddle hit (2% per hit)
+                _totalHits++;
+                var hitSpeedMultiplier = 1.0f + (_totalHits * 0.02f);
+                var newSpeed = _ballVelocity.Length * hitSpeedMultiplier;
+                _ballVelocity = _ballVelocity.Normalized() * newSpeed;
             }
             
-            // Clamp ball velocity
-            var maxSpeed = BALL_SPEED * 1.5f;
+            // Clamp ball velocity (max 3x base speed to prevent it from getting too fast)
+            var maxSpeed = BALL_SPEED * 3.0f;
             if (_ballVelocity.Length > maxSpeed)
             {
                 _ballVelocity = _ballVelocity.Normalized() * maxSpeed;
@@ -213,9 +259,13 @@ class PongGame : GameApplication
         var angle = (float)(random.NextDouble() * Math.PI / 3 - Math.PI / 6);
         if (random.Next(2) == 0) angle += (float)Math.PI;
         
+        // Reset ball to base speed, but keep game time multiplier
+        var speedMultiplier = 1.0f + (_gameTime / 5.0f) * 0.05f;
+        var baseSpeed = BALL_SPEED * speedMultiplier;
+        
         _ballVelocity = new Vector2(
-            MathF.Cos(angle) * BALL_SPEED,
-            MathF.Sin(angle) * BALL_SPEED
+            MathF.Cos(angle) * baseSpeed,
+            MathF.Sin(angle) * baseSpeed
         );
         
         _countdown = 1.0f;
@@ -228,9 +278,6 @@ class PongGame : GameApplication
             // Clear with dark background - use byte values (0-255)
             renderer.Clear(new Color(10, 10, 20, 255));
         
-        // Debug: Draw a large test rectangle to verify rendering works
-        renderer.DrawRectangle(100, 100, 200, 200, Color.Red);
-        
         // Draw center line
         for (int i = 0; i < 40; i++)
         {
@@ -238,14 +285,9 @@ class PongGame : GameApplication
             renderer.DrawRectangle(1200 / 2 - 2, y, 4, 10, new Color(100, 100, 100));
         }
         
-        // Draw paddles - LEFT paddle should be at X=30, RIGHT at X=1150
-        // Make them VERY visible for debugging
+        // Draw paddles
         renderer.DrawRectangle(_leftPaddlePos.X, _leftPaddlePos.Y, PADDLE_WIDTH, PADDLE_HEIGHT, Color.White);
         renderer.DrawRectangle(_rightPaddlePos.X, _rightPaddlePos.Y, PADDLE_WIDTH, PADDLE_HEIGHT, Color.White);
-        
-        // Debug: Draw large colored rectangles at paddle positions
-        renderer.DrawRectangle(_leftPaddlePos.X - 10, _leftPaddlePos.Y - 10, PADDLE_WIDTH + 20, PADDLE_HEIGHT + 20, Color.Green);
-        renderer.DrawRectangle(_rightPaddlePos.X - 10, _rightPaddlePos.Y - 10, PADDLE_WIDTH + 20, PADDLE_HEIGHT + 20, Color.Blue);
         
         // Draw ball
         renderer.DrawRectangle(_ballPos.X, _ballPos.Y, BALL_SIZE, BALL_SIZE, Color.Yellow);
@@ -310,8 +352,10 @@ class PongGame : GameApplication
         catch (Exception ex)
         {
             // Log error but don't crash - just show error message
+#if DEBUG
             Console.WriteLine($"Render error: {ex}");
             Console.WriteLine($"Stack trace: {ex.StackTrace}");
+#endif
             // Try to render error message
             try
             {
@@ -327,7 +371,9 @@ class PongGame : GameApplication
     
     protected override void OnShutdown()
     {
+#if DEBUG
         Console.WriteLine("Shutting down Pong game...");
+#endif
     }
 }
 

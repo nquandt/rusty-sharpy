@@ -9,12 +9,12 @@ class Program
 {
         static void Main(string[] args)
         {
-            // Run Automated Pong (no inputs needed - good for testing rendering)
-            using var app = new AutoPongGame();
+            // Run Pong game with keyboard input
+            using var app = new PongGame();
             app.Run();
             
-            // Uncomment to run manual Pong game:
-            // using var app = new PongGame();
+            // Uncomment to run automated Pong (no inputs needed - good for testing rendering):
+            // using var app = new AutoPongGame();
             // app.Run();
             
             // Uncomment to run animated demo instead:
