@@ -246,35 +246,31 @@ pub extern "C" fn window_begin_frame(handle: WindowHandle) -> *mut RenderContext
     let registry = get_registry();
     let reg = registry.lock().unwrap();
     
-    if let Some(reg_inner) = reg.as_ref() {
-        if let Some(entry) = reg_inner.windows.get(&handle.value) {
-            if let Ok(mut rs) = entry.render_state.lock() {
-                if let Some(ref mut state) = *rs {
-                    // Reset command count
-                    // C# will write commands and set command_count before calling end_frame
-                    // For now, we just return a pointer to a static context
-                    // Actually, we need to return a pointer to the context stored in RenderState
-                    // But RenderContext contains a pointer, so we need to construct it
-                    // Let's store a RenderContext in RenderState instead
-                    // Actually, let's return a pointer to a boxed RenderContext
-                    let context = Box::new(RenderContext {
-                        command_buffer: state.command_buffer_ptr,
-                        command_capacity: state.command_capacity,
-                        command_count: 0, // Will be set by C#
-                    });
-                    Box::into_raw(context)
-                } else {
-                    std::ptr::null_mut()
-                }
-            } else {
-                std::ptr::null_mut()
-            }
-        } else {
-            std::ptr::null_mut()
-        }
-    } else {
-        std::ptr::null_mut()
-    }
+    let Some(reg_inner) = reg.as_ref() else {
+        return std::ptr::null_mut();
+    };
+    
+    let Some(entry) = reg_inner.windows.get(&handle.value) else {
+        return std::ptr::null_mut();
+    };
+    
+    let Ok(mut rs) = entry.render_state.lock() else {
+        return std::ptr::null_mut();
+    };
+    
+    let Some(ref mut state) = *rs else {
+        return std::ptr::null_mut();
+    };
+    
+    // Create RenderContext pointing to the command buffer
+    // C# will write commands and set command_count before calling end_frame
+    let context = Box::new(RenderContext {
+        command_buffer: state.command_buffer_ptr,
+        command_capacity: state.command_capacity,
+        command_count: 0, // Will be set by C#
+    });
+    
+    Box::into_raw(context)
 }
 
 /// End frame and render.
@@ -306,28 +302,28 @@ pub unsafe extern "C" fn window_end_frame(handle: WindowHandle, context: *mut Re
     let registry = get_registry();
     let reg = registry.lock().unwrap();
     
-    if let Some(reg_inner) = reg.as_ref() {
-        if let Some(entry) = reg_inner.windows.get(&handle.value) {
-            if let Ok(mut rs) = entry.render_state.lock() {
-                if let Some(ref mut state) = *rs {
-                    match state.render(command_count) {
-                        Ok(_) => ERROR_SUCCESS,
-                        Err(e) => {
-                            log::error!("Render error: {}", e);
-                            ERROR_FAILED
-                        }
-                    }
-                } else {
-                    ERROR_FAILED
-                }
-            } else {
-                ERROR_FAILED
-            }
-        } else {
-            ERROR_INVALID_HANDLE
+    let Some(reg_inner) = reg.as_ref() else {
+        return ERROR_INVALID_HANDLE;
+    };
+    
+    let Some(entry) = reg_inner.windows.get(&handle.value) else {
+        return ERROR_INVALID_HANDLE;
+    };
+    
+    let Ok(mut rs) = entry.render_state.lock() else {
+        return ERROR_FAILED;
+    };
+    
+    let Some(ref mut state) = *rs else {
+        return ERROR_FAILED;
+    };
+    
+    match state.render(command_count) {
+        Ok(_) => ERROR_SUCCESS,
+        Err(e) => {
+            log::error!("Render error: {}", e);
+            ERROR_FAILED
         }
-    } else {
-        ERROR_INVALID_HANDLE
     }
 }
 
