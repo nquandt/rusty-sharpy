@@ -180,6 +180,7 @@ struct WindowApplicationHandler {
     render_state: Arc<Mutex<Option<RenderState>>>,
     window_id: Option<WindowId>,
     window_attrs: Option<winit::window::WindowAttributes>,
+    vsync: bool,
 }
 
 impl ApplicationHandler for WindowApplicationHandler {
@@ -192,8 +193,8 @@ impl ApplicationHandler for WindowApplicationHandler {
                         let window_id = window.id();
                         self.window_id = Some(window_id);
                         
-                        // Initialize render state
-                        match RenderState::new(&window) {
+                        // Initialize render state with VSync setting
+                        match RenderState::new(&window, self.vsync) {
                             Ok(state) => {
                                 if let Ok(mut rs) = self.render_state.lock() {
                                     *rs = Some(state);
@@ -512,12 +513,14 @@ pub extern "C" fn window_create(config: WindowConfig) -> WindowHandle {
             }
 
         // Create application handler with window attributes
+        let vsync = config.vsync;
         let mut app_handler = WindowApplicationHandler {
             window: window_clone.clone(),
             should_close: should_close_clone.clone(),
             render_state: render_state.clone(),
             window_id: None,
             window_attrs: Some(window_attributes),
+            vsync,
         };
 
             // Run event loop with application handler

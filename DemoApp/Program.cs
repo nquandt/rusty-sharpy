@@ -24,8 +24,8 @@ class DemoApp : GameApplication
     {
         Console.WriteLine("Initializing graphics engine demo...");
         
-        // Create a window with a title
-        var window = CreateWindow("Rusty Sharpy - Graphics Engine Demo", 800, 600);
+        // Create a window with a title (VSync disabled to show actual FPS)
+        var window = CreateWindow("Rusty Sharpy - Graphics Engine Demo", 800, 600, resizable: true, vsync: false);
         Console.WriteLine($"Window created with ID: {window.Id}, Title: {window.Title}");
     }
     

@@ -6,6 +6,7 @@ use wgpu::*;
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 use bytemuck::{Pod, Zeroable};
+use rusttype::{Font, Scale, point};
 
 use crate::{DrawCommand, RectangleData, COMMAND_CLEAR, COMMAND_RECTANGLE, COMMAND_TEXT};
 
@@ -31,6 +32,10 @@ pub struct RenderState {
     pub command_buffer_ptr: *mut DrawCommand, // Safe: points to Vec data, Vec is Send
     pub command_capacity: usize,
     render_pipeline: RenderPipeline,
+    // Font for text rendering - data is leaked to create 'static lifetime
+    #[allow(dead_code)] // Font data is leaked, we don't need to read it
+    font_data: Vec<u8>,
+    font: Font<'static>,
 }
 
 // Safety: RenderState is Send because command_buffer_ptr points to Vec data
@@ -38,7 +43,7 @@ pub struct RenderState {
 unsafe impl Send for RenderState {}
 
 impl RenderState {
-    pub fn new(window: &Window) -> Result<Self, String> {
+    pub fn new(window: &Window, vsync: bool) -> Result<Self, String> {
         let size = window.inner_size();
         
         // Create wgpu instance
@@ -91,12 +96,19 @@ impl RenderState {
             .find(|f| f.is_srgb())
             .unwrap_or(surface_caps.formats[0]);
         
+        // Choose present mode based on VSync setting
+        let present_mode = if vsync {
+            PresentMode::AutoVsync
+        } else {
+            PresentMode::AutoNoVsync
+        };
+        
         let config = SurfaceConfiguration {
             usage: TextureUsages::RENDER_ATTACHMENT,
             format: surface_format,
             width: size.width,
             height: size.height,
-            present_mode: PresentMode::AutoVsync,
+            present_mode,
             alpha_mode: surface_caps.alpha_modes[0],
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
@@ -120,6 +132,9 @@ impl RenderState {
         
         let command_buffer_ptr = command_buffer.as_mut_ptr();
         
+        // Load default font for text rendering
+        let (font_data, font) = load_default_font()?;
+        
         Ok(Self {
             surface,
             device,
@@ -130,6 +145,8 @@ impl RenderState {
             command_buffer_ptr,
             command_capacity,
             render_pipeline,
+            font_data,
+            font,
         })
     }
     
@@ -281,9 +298,11 @@ impl RenderState {
                         continue;
                     };
                     
-                    // Convert text to rectangles using simple bitmap font
-                    let char_width = *size * 0.6; // Character width is 60% of height
+                    // Rasterize text using rusttype
+                    let scale = Scale::uniform(*size);
+                    let v_metrics = self.font.v_metrics(scale);
                     let mut current_x = *x;
+                    let start_y = *y + v_metrics.ascent;
                     
                     for ch in text.chars() {
                         if ch == '\n' {
@@ -293,17 +312,13 @@ impl RenderState {
                             continue;
                         }
                         
-                        // For now, render each character as a simple rectangle
-                        // In a real implementation, you'd use a font atlas
-                        text_rectangles.push(RectangleData {
-                            x: current_x,
-                            y: *y,
-                            width: char_width,
-                            height: *size,
-                            color: *color,
-                        });
+                        // Get glyph and rasterize
+                        let glyph = self.font.glyph(ch).scaled(scale).positioned(point(current_x, start_y));
+                        let pixel_rects = rasterize_glyph(&glyph, *color);
+                        text_rectangles.extend(pixel_rects);
                         
-                        current_x += char_width;
+                        // Advance to next character position
+                        current_x += glyph.unpositioned().h_metrics().advance_width;
                     }
                 }
                 
@@ -459,4 +474,246 @@ fn unpack_color(color: u32) -> [f32; 4] {
     let a = ((color >> 24) & 0xFF) as f32 / 255.0;
     [r, g, b, a]
 }
+
+/// Load default font for text rendering
+/// Returns (font_data, font) tuple where font_data keeps the font alive
+/// Tries common system font paths
+fn load_default_font() -> Result<(Vec<u8>, Font<'static>), String> {
+    // Try common system font paths
+    let font_paths: Vec<&str> = vec![
+        #[cfg(target_os = "windows")]
+        "C:\\Windows\\Fonts\\consola.ttf",
+        #[cfg(target_os = "windows")]
+        "C:\\Windows\\Fonts\\arial.ttf",
+        #[cfg(target_os = "windows")]
+        "C:\\Windows\\Fonts\\calibri.ttf",
+        #[cfg(target_os = "macos")]
+        "/System/Library/Fonts/Helvetica.ttc",
+        #[cfg(target_os = "macos")]
+        "/System/Library/Fonts/SFNSDisplay.ttf",
+        #[cfg(target_os = "linux")]
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        #[cfg(target_os = "linux")]
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    ];
+    
+    for path in font_paths.iter() {
+        if let Ok(font_data) = std::fs::read(path) {
+            // Leak the font data to create a 'static lifetime
+            // This is acceptable for a default font that lives for the application lifetime
+            let leaked_data = Box::leak(font_data.into_boxed_slice());
+            if let Some(font) = Font::try_from_bytes(leaked_data) {
+                log::info!("Loaded font from: {}", path);
+                // Return empty vec since we leaked the data (it's now 'static)
+                return Ok((Vec::new(), font));
+            }
+        }
+    }
+    
+    Err("No suitable font found. Please ensure a system font is available.".to_string())
+}
+
+/// Rasterize a glyph to pixel rectangles
+fn rasterize_glyph(glyph: &rusttype::PositionedGlyph, color: u32) -> Vec<RectangleData> {
+    let mut rects = Vec::new();
+    
+    // Get the pixel bounding box
+    if let Some(bb) = glyph.pixel_bounding_box() {
+        // Rasterize the glyph
+        glyph.draw(|x, y, v| {
+            if v > 0.5 {
+                // Only draw pixels with sufficient coverage
+                let pixel_x = bb.min.x as f32 + x as f32;
+                let pixel_y = bb.min.y as f32 + y as f32;
+                
+                rects.push(RectangleData {
+                    x: pixel_x,
+                    y: pixel_y,
+                    width: 1.0,
+                    height: 1.0,
+                    color,
+                });
+            }
+        });
+    }
+    
+    rects
+}
+
+/// Simple 5x7 bitmap font - each character is represented as 7 rows of 5 bits
+/// Returns rectangles representing the pixels that should be drawn for a character
+/// DEPRECATED: Use rusttype rasterization instead
+#[allow(dead_code)]
+fn char_to_glyph_rectangles(ch: char, x: f32, y: f32, pixel_size: f32, color: u32) -> Vec<RectangleData> {
+    // Simple bitmap font data - 5x7 pixels per character
+    // Each character is 7 u8 values, each representing a row (5 bits per row)
+    let font_data: &[u8] = match ch {
+        '0'..='9' => &FONT_DIGITS[(ch as usize - '0' as usize) * 7..][..7],
+        'A'..='Z' => &FONT_UPPERCASE[(ch as usize - 'A' as usize) * 7..][..7],
+        'a'..='z' => &FONT_LOWERCASE[(ch as usize - 'a' as usize) * 7..][..7],
+        ' ' => &[0, 0, 0, 0, 0, 0, 0], // Space
+        ':' => &[0, 0b00100, 0, 0, 0, 0b00100, 0], // Colon
+        '.' => &[0, 0, 0, 0, 0, 0, 0b00100], // Period
+        '-' => &[0, 0, 0, 0b11111, 0, 0, 0], // Minus
+        _ => &[0, 0, 0, 0, 0, 0, 0], // Unknown character
+    };
+    
+    let mut rects = Vec::new();
+    
+    // Render each row
+    for (row_idx, row_data) in font_data.iter().enumerate() {
+        let row_y = y + (row_idx as f32 * pixel_size);
+        
+        // Render each column (5 columns)
+        for col_idx in 0..5 {
+            if (row_data >> (4 - col_idx)) & 1 != 0 {
+                // This pixel should be drawn
+                rects.push(RectangleData {
+                    x: x + (col_idx as f32 * pixel_size),
+                    y: row_y,
+                    width: pixel_size,
+                    height: pixel_size,
+                    color,
+                });
+            }
+        }
+    }
+    
+    rects
+}
+
+// Simple 5x7 bitmap font data
+// Each character is 7 bytes (one per row), each byte has 5 bits representing columns
+const FONT_DIGITS: &[u8] = &[
+    // 0
+    0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110,
+    // 1
+    0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+    // 2
+    0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111,
+    // 3
+    0b01110, 0b10001, 0b00001, 0b00110, 0b00001, 0b10001, 0b01110,
+    // 4
+    0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010,
+    // 5
+    0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110,
+    // 6
+    0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110,
+    // 7
+    0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000,
+    // 8
+    0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110,
+    // 9
+    0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100,
+];
+
+const FONT_UPPERCASE: &[u8] = &[
+    // A
+    0b00100, 0b01010, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001,
+    // B
+    0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110,
+    // C
+    0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110,
+    // D
+    0b11100, 0b10010, 0b10001, 0b10001, 0b10001, 0b10010, 0b11100,
+    // E
+    0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111,
+    // F
+    0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000,
+    // G
+    0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110,
+    // H
+    0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+    // I
+    0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+    // J
+    0b00111, 0b00010, 0b00010, 0b00010, 0b00010, 0b10010, 0b01100,
+    // K
+    0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001,
+    // L
+    0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111,
+    // M
+    0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001,
+    // N
+    0b10001, 0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001,
+    // O
+    0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+    // P
+    0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000,
+    // Q
+    0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101,
+    // R
+    0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001,
+    // S
+    0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110,
+    // T
+    0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100,
+    // U
+    0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+    // V
+    0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100,
+    // W
+    0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001,
+    // X
+    0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001,
+    // Y
+    0b10001, 0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100,
+    // Z
+    0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111,
+];
+
+const FONT_LOWERCASE: &[u8] = &[
+    // a
+    0b00000, 0b00000, 0b01110, 0b00001, 0b01111, 0b10001, 0b01111,
+    // b
+    0b10000, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b11110,
+    // c
+    0b00000, 0b00000, 0b01110, 0b10001, 0b10000, 0b10001, 0b01110,
+    // d
+    0b00001, 0b00001, 0b01111, 0b10001, 0b10001, 0b10001, 0b01111,
+    // e
+    0b00000, 0b00000, 0b01110, 0b10001, 0b11111, 0b10000, 0b01110,
+    // f
+    0b00110, 0b01001, 0b01000, 0b11100, 0b01000, 0b01000, 0b01000,
+    // g
+    0b00000, 0b01111, 0b10001, 0b10001, 0b01111, 0b00001, 0b01110,
+    // h
+    0b10000, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b10001,
+    // i
+    0b00100, 0b00000, 0b01100, 0b00100, 0b00100, 0b00100, 0b01110,
+    // j
+    0b00010, 0b00000, 0b00110, 0b00010, 0b00010, 0b10010, 0b01100,
+    // k
+    0b10000, 0b10000, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010,
+    // l
+    0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+    // m
+    0b00000, 0b00000, 0b11010, 0b10101, 0b10101, 0b10001, 0b10001,
+    // n
+    0b00000, 0b00000, 0b11110, 0b10001, 0b10001, 0b10001, 0b10001,
+    // o
+    0b00000, 0b00000, 0b01110, 0b10001, 0b10001, 0b10001, 0b01110,
+    // p
+    0b00000, 0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000,
+    // q
+    0b00000, 0b01111, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001,
+    // r
+    0b00000, 0b00000, 0b10110, 0b11001, 0b10000, 0b10000, 0b10000,
+    // s
+    0b00000, 0b00000, 0b01111, 0b10000, 0b01110, 0b00001, 0b11110,
+    // t
+    0b01000, 0b01000, 0b11100, 0b01000, 0b01000, 0b01001, 0b00110,
+    // u
+    0b00000, 0b00000, 0b10001, 0b10001, 0b10001, 0b10001, 0b01111,
+    // v
+    0b00000, 0b00000, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100,
+    // w
+    0b00000, 0b00000, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001,
+    // x
+    0b00000, 0b00000, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001,
+    // y
+    0b00000, 0b10001, 0b10001, 0b10001, 0b01111, 0b00001, 0b01110,
+    // z
+    0b00000, 0b00000, 0b11111, 0b00010, 0b00100, 0b01000, 0b11111,
+];
 
