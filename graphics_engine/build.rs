@@ -18,6 +18,7 @@ fn main() {
     let converted_file = generated_dir.join("NativeMethods.LibraryImport.g.cs");
     
     // Generate DllImport version temporarily (needed for conversion)
+    // csbindgen scans lib.rs which contains all types and FFI function declarations
     let temp_dllimport_file = out_dir.join("NativeMethods.temp.g.cs");
     Builder::default()
         .input_extern_file("src/lib.rs")
@@ -33,7 +34,10 @@ fn main() {
     let converted = convert_to_library_import(&content);
     fs::write(&converted_file, converted).unwrap();
     
+    // Track all source files that affect bindings
     println!("cargo:rerun-if-changed=src/lib.rs");
+    println!("cargo:rerun-if-changed=src/window.rs");
+    println!("cargo:rerun-if-changed=src/texture.rs");
     println!("cargo:warning=Generated LibraryImport bindings: {}", converted_file.display());
 }
 
