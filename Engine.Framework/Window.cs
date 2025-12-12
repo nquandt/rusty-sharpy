@@ -103,8 +103,9 @@ public sealed class Window : IDisposable
     /// Ends the frame and presents the rendered content.
     /// </summary>
     /// <param name="context">The render context from BeginFrame</param>
+    /// <param name="renderer">The renderer that was used (for cleanup)</param>
     /// <returns>True on success, false on failure</returns>
-    internal unsafe bool EndFrame(RenderContext* context)
+    internal unsafe bool EndFrame(RenderContext* context, Renderer? renderer)
     {
         if (_disposed || context == null)
         {
@@ -112,6 +113,10 @@ public sealed class Window : IDisposable
         }
         
         var result = NativeMethods.window_end_frame(_handle, context);
+        
+        // Free text buffers after Rust has processed them
+        renderer?.FreeTextBuffers();
+        
         return result == NativeMethods.ERROR_SUCCESS;
     }
     

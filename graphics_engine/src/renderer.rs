@@ -7,7 +7,7 @@ use wgpu::util::DeviceExt;
 use winit::window::Window;
 use bytemuck::{Pod, Zeroable};
 
-use crate::{DrawCommand, RectangleData, COMMAND_CLEAR, COMMAND_RECTANGLE};
+use crate::{DrawCommand, RectangleData, COMMAND_CLEAR, COMMAND_RECTANGLE, COMMAND_TEXT};
 
 /// Vertex for rectangle rendering
 #[repr(C)]
@@ -165,13 +165,15 @@ impl RenderState {
         // Find clear command
         let mut clear_color = [0.0, 0.0, 0.0, 1.0]; // Default to black
         let mut rectangles = Vec::new();
+        let mut text_commands = Vec::new();
         
         for (i, cmd) in commands.iter().enumerate() {
-            log::debug!("Command {}: type={}", i, cmd.command_type);
+            log::info!("Command {}: type={} (expected CLEAR=0, RECT=1, TEXT=2)", i, cmd.command_type);
             match cmd.command_type {
                 COMMAND_CLEAR => {
+                    log::info!("Clear command: raw color=0x{:08X}", cmd.data.clear_color);
                     clear_color = unpack_color(cmd.data.clear_color);
-                    log::debug!("Clear command: color={:?}", clear_color);
+                    log::info!("Clear command: unpacked color={:?}", clear_color);
                 }
                 COMMAND_RECTANGLE => {
                     rectangles.push(RectangleData {
@@ -184,13 +186,20 @@ impl RenderState {
                     log::debug!("Rectangle command: x={}, y={}, w={}, h={}, color={}", 
                         cmd.data.rect_x, cmd.data.rect_y, cmd.data.rect_width, cmd.data.rect_height, cmd.data.rect_color);
                 }
+                COMMAND_TEXT => {
+                    // Store text command for processing
+                    text_commands.push((cmd.data.text_x, cmd.data.text_y, cmd.data.text_size, cmd.data.text_color, cmd.data.text_ptr, cmd.data.text_len));
+                    log::debug!("Text command: x={}, y={}, size={}, color={}, len={}", 
+                        cmd.data.text_x, cmd.data.text_y, cmd.data.text_size, cmd.data.text_color, cmd.data.text_len);
+                }
                 _ => {
                     log::warn!("Unknown command type: {}", cmd.command_type);
                 }
             }
         }
         
-        log::info!("Processed {} commands: {} rectangles, clear_color={:?}", command_count, rectangles.len(), clear_color);
+        log::info!("Processed {} commands: {} rectangles, {} text commands, clear_color={:?}", 
+            command_count, rectangles.len(), text_commands.len(), clear_color);
         
         // Now create encoder and render pass with the correct clear color
         let mut encoder = self
@@ -252,8 +261,67 @@ impl RenderState {
                 render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
                 render_pass.draw(0..vertices.len() as u32, 0..1);
                 log::info!("Issued draw call for {} vertices", vertices.len());
-            } else {
-                log::warn!("No rectangles to render!");
+            }
+            
+            // Render text (converted to rectangles)
+            if !text_commands.is_empty() {
+                let mut text_rectangles = Vec::new();
+                for (x, y, size, color, text_ptr, text_len) in &text_commands {
+                    if text_ptr.is_null() || *text_len == 0 {
+                        continue;
+                    }
+                    
+                    // Read UTF-8 string from pointer
+                    let text_bytes = unsafe {
+                        std::slice::from_raw_parts(*text_ptr, *text_len)
+                    };
+                    
+                    let Ok(text) = std::str::from_utf8(text_bytes) else {
+                        log::warn!("Invalid UTF-8 in text command");
+                        continue;
+                    };
+                    
+                    // Convert text to rectangles using simple bitmap font
+                    let char_width = *size * 0.6; // Character width is 60% of height
+                    let mut current_x = *x;
+                    
+                    for ch in text.chars() {
+                        if ch == '\n' {
+                            // Newline: move to next line
+                            current_x = *x;
+                            // Note: We don't track Y position for newlines in this simple implementation
+                            continue;
+                        }
+                        
+                        // For now, render each character as a simple rectangle
+                        // In a real implementation, you'd use a font atlas
+                        text_rectangles.push(RectangleData {
+                            x: current_x,
+                            y: *y,
+                            width: char_width,
+                            height: *size,
+                            color: *color,
+                        });
+                        
+                        current_x += char_width;
+                    }
+                }
+                
+                if !text_rectangles.is_empty() {
+                    log::info!("Rendering {} text rectangles", text_rectangles.len());
+                    render_pass.set_pipeline(&self.render_pipeline);
+                    render_pass.set_viewport(0.0, 0.0, self.size.width as f32, self.size.height as f32, 0.0, 1.0);
+                    
+                    let text_vertices = rectangles_to_vertices(&text_rectangles, self.size.width as f32, self.size.height as f32);
+                    let text_vertex_buffer = self.device.create_buffer_init(&util::BufferInitDescriptor {
+                        label: Some("Text Vertex Buffer"),
+                        contents: bytemuck::cast_slice(&text_vertices),
+                        usage: BufferUsages::VERTEX,
+                    });
+                    
+                    render_pass.set_vertex_buffer(0, text_vertex_buffer.slice(..));
+                    render_pass.draw(0..text_vertices.len() as u32, 0..1);
+                }
             }
         }
         

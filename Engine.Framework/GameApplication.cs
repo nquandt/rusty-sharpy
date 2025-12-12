@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using Engine.Framework.Native;
 
 namespace Engine.Framework;
@@ -16,6 +17,8 @@ public abstract class GameApplication : IDisposable
     private bool _running;
     private readonly Stopwatch _frameTimer = Stopwatch.StartNew();
     private double _lastFrameTime;
+    private readonly Queue<double> _frameTimeHistory = new();
+    private const int FPS_HISTORY_SIZE = 60; // Track last 60 frames
     
     /// <summary>
     /// Gets whether the application is currently running.
@@ -155,7 +158,7 @@ public abstract class GameApplication : IDisposable
                         renderer.Dispose(); // Sets command_count in context
                         if (context != null)
                         {
-                            window.EndFrame(context);
+                            window.EndFrame(context, renderer);
                         }
                     }
                 }
@@ -204,7 +207,32 @@ public abstract class GameApplication : IDisposable
         var currentTime = _frameTimer.Elapsed.TotalSeconds;
         var deltaTime = currentTime - _lastFrameTime;
         _lastFrameTime = currentTime;
+        
+        // Track frame time for FPS calculation
+        _frameTimeHistory.Enqueue(deltaTime);
+        if (_frameTimeHistory.Count > FPS_HISTORY_SIZE)
+        {
+            _frameTimeHistory.Dequeue();
+        }
+        
         return deltaTime;
+    }
+    
+    /// <summary>
+    /// Gets the current frames per second (FPS).
+    /// </summary>
+    protected float FPS
+    {
+        get
+        {
+            if (_frameTimeHistory.Count == 0)
+            {
+                return 0.0f;
+            }
+            
+            var avgFrameTime = _frameTimeHistory.Average();
+            return avgFrameTime > 0.0 ? (float)(1.0 / avgFrameTime) : 0.0f;
+        }
     }
     
     public void Dispose()

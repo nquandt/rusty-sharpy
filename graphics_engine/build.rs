@@ -114,6 +114,7 @@ fn convert_to_library_import(content: &str) -> String {
         // Command types
         internal const uint COMMAND_CLEAR = 0;
         internal const uint COMMAND_RECTANGLE = 1;
+        internal const uint COMMAND_TEXT = 2;
         
         
 "#
@@ -135,6 +136,94 @@ fn convert_to_library_import(content: &str) -> String {
             "$1\n[assembly: System.Runtime.CompilerServices.DisableRuntimeMarshalling]\n\n$2"
         ).to_string();
     }
+    
+    // 7. Convert Sequential layouts to Explicit layouts with FieldOffset for C-compatible layout
+    // This is critical for FFI struct compatibility
+    result = convert_to_explicit_layout(&result);
+    
+    result
+}
+
+/// Converts StructLayout(LayoutKind.Sequential) to LayoutKind.Explicit with FieldOffset attributes
+/// This ensures C-compatible memory layout matching Rust's #[repr(C)]
+fn convert_to_explicit_layout(content: &str) -> String {
+    use regex::Regex;
+    
+    let mut result = content.to_string();
+    
+    // Convert DrawCommandData struct
+    // Rust #[repr(C)] layout on 64-bit:
+    //   clear_color: u32 (4 bytes) at offset 0
+    //   rect_x: f32 (4 bytes) at offset 4
+    //   rect_y: f32 (4 bytes) at offset 8
+    //   rect_width: f32 (4 bytes) at offset 12
+    //   rect_height: f32 (4 bytes) at offset 16
+    //   rect_color: u32 (4 bytes) at offset 20
+    //   text_x: f32 (4 bytes) at offset 24
+    //   text_y: f32 (4 bytes) at offset 28
+    //   text_size: f32 (4 bytes) at offset 32
+    //   text_color: u32 (4 bytes) at offset 36
+    //   [padding: 4 bytes] to align text_ptr to 8-byte boundary
+    //   text_ptr: *const u8 (8 bytes) at offset 40 (40 % 8 == 0, so no padding needed actually)
+    //   text_len: usize (8 bytes) at offset 48
+    // Total: 56 bytes
+    let drawcommanddata_pattern = r#"(?s)\[StructLayout\(LayoutKind\.Sequential\)\]\s+internal unsafe partial struct DrawCommandData\s+\{\s+public uint clear_color;\s+public float rect_x;\s+public float rect_y;\s+public float rect_width;\s+public float rect_height;\s+public uint rect_color;\s+public float text_x;\s+public float text_y;\s+public float text_size;\s+public uint text_color;\s+public byte\* text_ptr;\s+public nuint text_len;\s+public fixed byte _padding\[1\];\s+\}"#;
+    let drawcommanddata_replacement = r#"[StructLayout(LayoutKind.Explicit)]
+    internal unsafe partial struct DrawCommandData
+    {
+        [FieldOffset(0)]
+        public uint clear_color;
+        
+        [FieldOffset(4)]
+        public float rect_x;
+        [FieldOffset(8)]
+        public float rect_y;
+        [FieldOffset(12)]
+        public float rect_width;
+        [FieldOffset(16)]
+        public float rect_height;
+        [FieldOffset(20)]
+        public uint rect_color;
+        
+        [FieldOffset(24)]
+        public float text_x;
+        [FieldOffset(28)]
+        public float text_y;
+        [FieldOffset(32)]
+        public float text_size;
+        [FieldOffset(36)]
+        public uint text_color;
+        [FieldOffset(40)]
+        public byte* text_ptr;
+        [FieldOffset(48)]
+        public nuint text_len;
+    }"#;
+    let drawcommanddata_regex = Regex::new(drawcommanddata_pattern).unwrap();
+    result = drawcommanddata_regex.replace_all(&result, drawcommanddata_replacement).to_string();
+    
+    // Convert DrawCommand struct
+    // Following Rust's #[repr(C)] layout algorithm (see https://doc.rust-lang.org/reference/type-layout.html#the-c-representation):
+    // 1. Start with offset 0
+    // 2. command_type (u32): align 4, size 4
+    //    - Current offset (0) is multiple of 4? Yes, so offset = 0
+    //    - Place field at offset 0, advance to offset 4
+    // 3. data (DrawCommandData): align 8 (contains pointers), size 56
+    //    - Current offset (4) is multiple of 8? No, add 4 bytes padding
+    //    - Place field at offset 8, advance to offset 64
+    // 4. Struct alignment = max(4, 8) = 8
+    // 5. Struct size = 64 (already multiple of 8)
+    // Result: command_type at offset 0, data at offset 8, total size 64 bytes
+    let drawcommand_pattern = r#"(?s)\[StructLayout\(LayoutKind\.Sequential\)\]\s+internal unsafe partial struct DrawCommand\s+\{\s+///.*?public uint command_type;\s+///.*?public DrawCommandData data;\s+\}"#;
+    let drawcommand_replacement = r#"[StructLayout(LayoutKind.Explicit)]
+    internal unsafe partial struct DrawCommand
+    {
+        [FieldOffset(0)]
+        public uint command_type;
+        [FieldOffset(8)]
+        public DrawCommandData data;
+    }"#;
+    let drawcommand_regex = Regex::new(drawcommand_pattern).unwrap();
+    result = drawcommand_regex.replace_all(&result, drawcommand_replacement).to_string();
     
     result
 }

@@ -70,6 +70,7 @@ pub struct WindowConfig {
 /// Command type constants
 pub const COMMAND_CLEAR: u32 = 0;
 pub const COMMAND_RECTANGLE: u32 = 1;
+pub const COMMAND_TEXT: u32 = 2;
 
 /// Clear command data
 #[repr(C)]
@@ -95,6 +96,24 @@ pub struct RectangleData {
     pub color: u32,
 }
 
+/// Text command data
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct TextData {
+    /// X position (top-left corner)
+    pub x: f32,
+    /// Y position (top-left corner)
+    pub y: f32,
+    /// Font size (height in pixels)
+    pub size: f32,
+    /// RGBA color packed as u32 (0xAABBGGRR format)
+    pub color: u32,
+    /// Text string pointer (UTF-8 encoded, null-terminated)
+    pub text_ptr: *const u8,
+    /// Text length in bytes
+    pub text_len: usize,
+}
+
 /// Draw command data - all fields, use based on command_type
 /// This is a struct instead of union for C# compatibility
 #[repr(C)]
@@ -110,8 +129,16 @@ pub struct DrawCommandData {
     pub rect_height: f32,
     pub rect_color: u32,
     
-    // Padding to ensure consistent size (total: 32 bytes)
-    _padding: [u8; 8],
+    // Text command fields
+    pub text_x: f32,
+    pub text_y: f32,
+    pub text_size: f32,
+    pub text_color: u32,
+    pub text_ptr: *const u8,
+    pub text_len: usize,
+    
+    // Padding to ensure consistent size (total: 48 bytes)
+    _padding: [u8; 0],
 }
 
 /// Draw command
@@ -265,10 +292,10 @@ pub extern "C" fn window_begin_frame(handle: WindowHandle) -> *mut RenderContext
     // Create RenderContext pointing to the command buffer
     // C# will write commands and set command_count before calling end_frame
     let context = Box::new(RenderContext {
-        command_buffer: state.command_buffer_ptr,
-        command_capacity: state.command_capacity,
-        command_count: 0, // Will be set by C#
-    });
+            command_buffer: state.command_buffer_ptr,
+            command_capacity: state.command_capacity,
+            command_count: 0, // Will be set by C#
+        });
     
     Box::into_raw(context)
 }

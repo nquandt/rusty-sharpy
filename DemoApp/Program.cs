@@ -61,6 +61,10 @@ class DemoApp : GameApplication
         
         // White rectangle - center right
         renderer.DrawRectangle(550, 250, 100, 100, Color.White);
+        
+        // Draw FPS counter in top-left corner
+        var fps = FPS;
+        renderer.DrawText(10, 10, 24, $"FPS: {fps:F1}", Color.White);
     }
     
     protected override void OnShutdown()
