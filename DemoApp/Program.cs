@@ -31,8 +31,36 @@ class DemoApp : GameApplication
     
     protected override void OnUpdate(float deltaTime)
     {
-        // For now, just keep the window open
-        // In future milestones, we'll add rendering here
+        // Game logic goes here
+    }
+    
+    protected override void OnRender(Window window, Renderer renderer)
+    {
+        // Clear with dark gray background
+        renderer.Clear(new Color(30, 30, 30));
+        
+        // Draw multiple rectangles of different colors
+        
+        // Red rectangle - top left
+        renderer.DrawRectangle(50, 50, 150, 100, Color.Red);
+        
+        // Green rectangle - top right
+        renderer.DrawRectangle(600, 50, 150, 100, Color.Green);
+        
+        // Blue rectangle - bottom left
+        renderer.DrawRectangle(50, 450, 150, 100, Color.Blue);
+        
+        // Yellow rectangle - bottom right
+        renderer.DrawRectangle(600, 450, 150, 100, Color.Yellow);
+        
+        // Cyan rectangle - center
+        renderer.DrawRectangle(325, 250, 150, 100, Color.Cyan);
+        
+        // Magenta rectangle - center left
+        renderer.DrawRectangle(150, 250, 100, 100, Color.Magenta);
+        
+        // White rectangle - center right
+        renderer.DrawRectangle(550, 250, 100, 100, Color.White);
     }
     
     protected override void OnShutdown()

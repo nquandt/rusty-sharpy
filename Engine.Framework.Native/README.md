@@ -31,12 +31,18 @@ internal static partial WindowHandle window_create(WindowConfig config);
 
 ### csbindgen Support
 
-**Note**: csbindgen currently generates `DllImport` bindings. After generation, manually convert to `LibraryImport`:
+**Note**: csbindgen generates `DllImport` bindings, but we automatically convert them to `LibraryImport` using a regex-based transform in `build.rs`.
 
-1. Change class to `partial`
-2. Remove `extern` keyword
-3. Replace `[DllImport(...)]` with `[LibraryImport(...)]` and `[UnmanagedCallConv(...)]`
-4. Add explicit `EntryPoint` parameter
+The conversion process:
+1. `csbindgen` generates `DllImport` bindings → `Generated/NativeMethods.g.cs` (for reference)
+2. `build.rs` automatically converts to `LibraryImport` → `Generated/NativeMethods.LibraryImport.g.cs` (used by C# project)
+3. C# project compiles with the converted `LibraryImport` bindings automatically
+
+No manual conversion needed! The transform handles:
+- Converting `[DllImport]` → `[LibraryImport]` + `[UnmanagedCallConv]`
+- Replacing `extern` → `partial`
+- Adding required using statements
+- Replacing `__DllName` → `DllName`
 
 ### Required Using Directives
 

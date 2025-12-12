@@ -1,8 +1,9 @@
 using System;
 using System.Text;
 using Engine.Framework.Native;
-using WindowHandle = Engine.Framework.Native.NativeMethods.WindowHandle;
-using WindowConfig = Engine.Framework.Native.NativeMethods.WindowConfig;
+using WindowHandle = Engine.Framework.Native.WindowHandle;
+using WindowConfig = Engine.Framework.Native.WindowConfig;
+using RenderContext = Engine.Framework.Native.RenderContext;
 
 namespace Engine.Framework;
 
@@ -48,8 +49,8 @@ public sealed class Window : IDisposable
                     title_len = (nuint)titleBytes.Length,
                     width = (uint)width,
                     height = (uint)height,
-                    resizable = resizable ? (byte)1 : (byte)0,
-                    vsync = vsync ? (byte)1 : (byte)0
+                    resizable = resizable,
+                    vsync = vsync
                 };
                 
                 _handle = NativeMethods.window_create(config);
@@ -76,6 +77,42 @@ public sealed class Window : IDisposable
         }
         
         return NativeMethods.window_poll_events(_handle);
+    }
+    
+    /// <summary>
+    /// Begins a new frame and returns a renderer for drawing.
+    /// </summary>
+    /// <returns>Renderer instance, or null if rendering is not available</returns>
+    internal unsafe Renderer? BeginFrame()
+    {
+        if (_disposed)
+        {
+            return null;
+        }
+        
+        var context = NativeMethods.window_begin_frame(_handle);
+        if (context == null)
+        {
+            return null;
+        }
+        
+        return new Renderer(context);
+    }
+    
+    /// <summary>
+    /// Ends the frame and presents the rendered content.
+    /// </summary>
+    /// <param name="context">The render context from BeginFrame</param>
+    /// <returns>True on success, false on failure</returns>
+    internal unsafe bool EndFrame(RenderContext* context)
+    {
+        if (_disposed || context == null)
+        {
+            return false;
+        }
+        
+        var result = NativeMethods.window_end_frame(_handle, context);
+        return result == NativeMethods.ERROR_SUCCESS;
     }
     
     private unsafe void SetTitleNative(string title)

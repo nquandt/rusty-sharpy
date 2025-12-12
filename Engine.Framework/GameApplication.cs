@@ -54,6 +54,13 @@ public abstract class GameApplication : IDisposable
     protected virtual void OnUpdate(float deltaTime) { }
     
     /// <summary>
+    /// Called every frame to render graphics.
+    /// </summary>
+    /// <param name="window">The window being rendered to</param>
+    /// <param name="renderer">The renderer for drawing commands</param>
+    protected virtual void OnRender(Window window, Renderer renderer) { }
+    
+    /// <summary>
     /// Called once when the application shuts down.
     /// Cleanup resources here.
     /// </summary>
@@ -134,7 +141,25 @@ public abstract class GameApplication : IDisposable
             
             Update((float)deltaTime);
             
-            // TODO: Render windows when rendering is implemented
+            // Render all windows
+            foreach (var window in _windows.ToArray())
+            {
+                unsafe
+                {
+                    var renderer = window.BeginFrame();
+                    if (renderer != null)
+                    {
+                        OnRender(window, renderer);
+                        // Get context before disposing (dispose sets command_count)
+                        var context = renderer.GetContext();
+                        renderer.Dispose(); // Sets command_count in context
+                        if (context != null)
+                        {
+                            window.EndFrame(context);
+                        }
+                    }
+                }
+            }
         }
         
         Shutdown();

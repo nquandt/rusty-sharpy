@@ -3,6 +3,8 @@
 //! This library provides a cross-platform 2D graphics rendering engine
 //! following the Rusty Sharpy patterns.
 
+mod renderer;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use std::thread;
@@ -13,6 +15,8 @@ use winit::event::WindowEvent;
 
 #[cfg(target_os = "windows")]
 use winit::platform::windows::{WindowAttributesExtWindows, EventLoopBuilderExtWindows};
+
+use renderer::RenderState;
 
 // ============================================================================
 // ERROR CODES
@@ -60,19 +64,93 @@ pub struct WindowConfig {
 }
 
 // ============================================================================
+// RENDERING TYPES
+// ============================================================================
+
+/// Command type constants
+pub const COMMAND_CLEAR: u32 = 0;
+pub const COMMAND_RECTANGLE: u32 = 1;
+
+/// Clear command data
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct ClearData {
+    /// RGBA color packed as u32 (0xAABBGGRR format)
+    pub color: u32,
+}
+
+/// Rectangle draw command data
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct RectangleData {
+    /// X position (top-left corner)
+    pub x: f32,
+    /// Y position (top-left corner)
+    pub y: f32,
+    /// Width
+    pub width: f32,
+    /// Height
+    pub height: f32,
+    /// RGBA color packed as u32 (0xAABBGGRR format)
+    pub color: u32,
+}
+
+/// Draw command data - all fields, use based on command_type
+/// This is a struct instead of union for C# compatibility
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct DrawCommandData {
+    // Clear command fields
+    pub clear_color: u32,
+    
+    // Rectangle command fields
+    pub rect_x: f32,
+    pub rect_y: f32,
+    pub rect_width: f32,
+    pub rect_height: f32,
+    pub rect_color: u32,
+    
+    // Padding to ensure consistent size (total: 32 bytes)
+    _padding: [u8; 8],
+}
+
+/// Draw command
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct DrawCommand {
+    /// Command type (COMMAND_CLEAR, COMMAND_RECTANGLE, etc.)
+    pub command_type: u32,
+    /// Command data (struct with all fields)
+    pub data: DrawCommandData,
+}
+
+/// Render context - shared with C#
+#[repr(C)]
+pub struct RenderContext {
+    /// Pointer to command buffer (allocated by Rust)
+    pub command_buffer: *mut DrawCommand,
+    /// Maximum number of commands the buffer can hold
+    pub command_capacity: usize,
+    /// Current number of commands (set by C# after writing)
+    pub command_count: usize,
+}
+
+// ============================================================================
 // INITIALIZATION
 // ============================================================================
 
-// Window entry stores window and close flag
+// Window entry stores window, close flag, and render state
 struct WindowEntry {
     window: Arc<Mutex<Option<Window>>>,
     should_close: Arc<AtomicBool>,
+    render_state: Arc<Mutex<Option<RenderState>>>,
 }
 
 // Application handler for winit event loop
 struct WindowApplicationHandler {
     window: Arc<Mutex<Option<Window>>>,
     should_close: Arc<AtomicBool>,
+    render_state: Arc<Mutex<Option<RenderState>>>,
     window_id: Option<WindowId>,
     window_attrs: Option<winit::window::WindowAttributes>,
 }
@@ -86,6 +164,19 @@ impl ApplicationHandler for WindowApplicationHandler {
                     Ok(window) => {
                         let window_id = window.id();
                         self.window_id = Some(window_id);
+                        
+                        // Initialize render state
+                        match RenderState::new(&window) {
+                            Ok(state) => {
+                                if let Ok(mut rs) = self.render_state.lock() {
+                                    *rs = Some(state);
+                                }
+                            }
+                            Err(e) => {
+                                log::error!("Failed to initialize render state: {}", e);
+                            }
+                        }
+                        
                         if let Ok(mut opt) = self.window.lock() {
                             *opt = Some(window);
                         }
@@ -106,9 +197,16 @@ impl ApplicationHandler for WindowApplicationHandler {
                 self.should_close.store(true, Ordering::Relaxed);
                 event_loop.exit();
             }
+            WindowEvent::Resized(new_size) => {
+                // Handle window resize
+                if let Ok(mut rs) = self.render_state.lock() {
+                    if let Some(ref mut state) = *rs {
+                        state.resize(new_size);
+                    }
+                }
+            }
             WindowEvent::RedrawRequested => {
-                // Request redraw - for now just mark that we need to redraw
-                // In future, we'll trigger rendering here
+                // Request redraw - rendering happens via window_end_frame
             }
             _ => {}
         }
@@ -121,6 +219,114 @@ impl ApplicationHandler for WindowApplicationHandler {
                 w.request_redraw();
             }
         }
+    }
+}
+
+// ============================================================================
+// RENDERING FUNCTIONS
+// ============================================================================
+
+/// Begin a new frame and get render context.
+/// 
+/// This function resets the command buffer and returns a pointer to the
+/// RenderContext that C# can use to write draw commands.
+/// 
+/// # Arguments
+/// * `handle` - The window handle
+/// 
+/// # Returns
+/// Returns a pointer to RenderContext on success, null on failure.
+/// The RenderContext is valid until window_end_frame() is called.
+#[no_mangle]
+pub extern "C" fn window_begin_frame(handle: WindowHandle) -> *mut RenderContext {
+    if handle.value == 0 {
+        return std::ptr::null_mut();
+    }
+    
+    let registry = get_registry();
+    let reg = registry.lock().unwrap();
+    
+    if let Some(reg_inner) = reg.as_ref() {
+        if let Some(entry) = reg_inner.windows.get(&handle.value) {
+            if let Ok(mut rs) = entry.render_state.lock() {
+                if let Some(ref mut state) = *rs {
+                    // Reset command count
+                    // C# will write commands and set command_count before calling end_frame
+                    // For now, we just return a pointer to a static context
+                    // Actually, we need to return a pointer to the context stored in RenderState
+                    // But RenderContext contains a pointer, so we need to construct it
+                    // Let's store a RenderContext in RenderState instead
+                    // Actually, let's return a pointer to a boxed RenderContext
+                    let context = Box::new(RenderContext {
+                        command_buffer: state.command_buffer_ptr,
+                        command_capacity: state.command_capacity,
+                        command_count: 0, // Will be set by C#
+                    });
+                    Box::into_raw(context)
+                } else {
+                    std::ptr::null_mut()
+                }
+            } else {
+                std::ptr::null_mut()
+            }
+        } else {
+            std::ptr::null_mut()
+        }
+    } else {
+        std::ptr::null_mut()
+    }
+}
+
+/// End frame and render.
+/// 
+/// This function reads the commands from the command buffer, processes them,
+/// and presents the rendered frame to the window.
+/// 
+/// # Arguments
+/// * `handle` - The window handle
+/// * `context` - The RenderContext pointer returned by window_begin_frame
+/// 
+/// # Returns
+/// Returns ERROR_SUCCESS (0) on success, error code on failure.
+/// 
+/// # Safety
+/// The context pointer must be the one returned by window_begin_frame for this handle.
+#[no_mangle]
+pub unsafe extern "C" fn window_end_frame(handle: WindowHandle, context: *mut RenderContext) -> i32 {
+    if handle.value == 0 || context.is_null() {
+        return ERROR_INVALID_PARAMETER;
+    }
+    
+    let command_count = (*context).command_count;
+    
+    // Free the context box
+    let _ = Box::from_raw(context);
+    
+    let registry = get_registry();
+    let reg = registry.lock().unwrap();
+    
+    if let Some(reg_inner) = reg.as_ref() {
+        if let Some(entry) = reg_inner.windows.get(&handle.value) {
+            if let Ok(mut rs) = entry.render_state.lock() {
+                if let Some(ref mut state) = *rs {
+                    match state.render(command_count) {
+                        Ok(_) => ERROR_SUCCESS,
+                        Err(e) => {
+                            log::error!("Render error: {}", e);
+                            ERROR_FAILED
+                        }
+                    }
+                } else {
+                    ERROR_FAILED
+                }
+            } else {
+                ERROR_FAILED
+            }
+        } else {
+            ERROR_INVALID_HANDLE
+        }
+    } else {
+        ERROR_INVALID_HANDLE
     }
 }
 
@@ -226,10 +432,12 @@ pub extern "C" fn window_create(config: WindowConfig) -> WindowHandle {
         
         let window_arc: Arc<Mutex<Option<Window>>> = Arc::new(Mutex::new(None));
         let should_close = Arc::new(AtomicBool::new(false));
+        let render_state = Arc::new(Mutex::new(None));
         
         let entry = WindowEntry {
             window: window_arc.clone(),
             should_close: should_close.clone(),
+            render_state: render_state.clone(),
         };
         
         reg_inner.windows.insert(id, entry);
@@ -279,13 +487,14 @@ pub extern "C" fn window_create(config: WindowConfig) -> WindowHandle {
                 window_attributes = window_attributes.with_drag_and_drop(false);
             }
 
-            // Create application handler with window attributes
-            let mut app_handler = WindowApplicationHandler {
-                window: window_clone.clone(),
-                should_close: should_close_clone.clone(),
-                window_id: None,
-                window_attrs: Some(window_attributes),
-            };
+        // Create application handler with window attributes
+        let mut app_handler = WindowApplicationHandler {
+            window: window_clone.clone(),
+            should_close: should_close_clone.clone(),
+            render_state: render_state.clone(),
+            window_id: None,
+            window_attrs: Some(window_attributes),
+        };
 
             // Run event loop with application handler
             // The window will be created in resumed() callback

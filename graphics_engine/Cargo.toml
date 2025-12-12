@@ -10,7 +10,11 @@ crate-type = ["cdylib", "rlib"]
 winit = "0.30"
 log = "0.4"
 env_logger = "0.11"
+bytemuck = "1.15"
+pollster = "0.3"
+wgpu = "27.0.1"
+raw-window-handle = "0.6"
 
 [build-dependencies]
 csbindgen = "1.9"
-
+regex = "1.10"
