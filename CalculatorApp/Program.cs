@@ -38,6 +38,10 @@ class Program
             var result3 = Calculator.Add(0, 0);
             Console.WriteLine($"0 + 0 = {result3}");
             
+            // Test that -2 as a legitimate result works (not confused with error code)
+            var result4 = Calculator.Add(-5, 3);
+            Console.WriteLine($"-5 + 3 = {result4} (legitimate -2, not error code)");
+            
             // Test overflow
             try
             {

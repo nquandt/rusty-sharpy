@@ -89,9 +89,9 @@ pub fn create_platform() -> Box<dyn Platform> {
 ```
 Engine.Framework.nupkg
 ├── lib/
-│   ├── net8.0/
+│   ├── net10.0/
 │   │   └── Engine.Framework.dll
-│   └── net8.0-android/
+│   └── net10.0-android/
 │       └── Engine.Framework.dll
 ├── runtimes/
 │   ├── win-x64/native/

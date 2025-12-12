@@ -95,16 +95,43 @@ public void Renderer_DrawRectangle_AddsCommandToBuffer()
 ```
 
 ```rust
-// Integration tests (Rust)
+// Integration tests (Rust) - tests/integration_tests.rs
+// These test the public FFI API as external users would
+use graphics_engine::{window_create, WindowConfig, ERROR_SUCCESS};
+
 #[test]
-fn test_command_buffer_processing() {
-    let mut commands = vec![
-        create_rectangle_command(0.0, 0.0, 100.0, 50.0, 0xFF0000FF),
-        create_rectangle_command(100.0, 0.0, 100.0, 50.0, 0x00FF00FF),
-    ];
+fn test_window_creation() {
+    let config = WindowConfig {
+        title: b"Test\0".as_ptr(),
+        title_len: 4,
+        width: 800,
+        height: 600,
+        resizable: true,
+        vsync: true,
+    };
     
-    let batches = process_commands(&commands);
-    assert_eq!(batches.rectangles.len(), 2);
+    let handle = window_create(config);
+    assert_ne!(handle.value, 0);
+}
+
+#[test]
+fn test_struct_layout_compatibility() {
+    // Verify struct sizes match C# definitions
+    assert_eq!(std::mem::size_of::<WindowConfig>(), expected_size);
+}
+```
+
+```rust
+// Unit tests (Rust) - src/lib.rs or src/module.rs
+// These test internal implementation details
+#[cfg(test)]
+mod tests {
+    use super::*;
+    
+    #[test]
+    fn test_internal_helper_function() {
+        // Test private implementation details
+    }
 }
 ```
 

@@ -21,6 +21,29 @@ internal static partial class NativeMethods
     internal const int ERROR_INVALID_PARAMETER = -1;
     internal const int ERROR_OVERFLOW = -2;
     
+    /// <summary>
+    /// Result of a calculator operation.
+    /// Contains both the error code and the result value.
+    /// 
+    /// IMPORTANT: Layout must match Rust's #[repr(C)] struct exactly.
+    /// Using explicit field offsets to guarantee C-compatible layout.
+    /// </summary>
+    [StructLayout(LayoutKind.Explicit)]
+    internal struct CalculatorResult
+    {
+        /// <summary>
+        /// Error code: ERROR_SUCCESS (0) on success, negative on error
+        /// </summary>
+        [FieldOffset(0)]
+        internal int error_code;
+        
+        /// <summary>
+        /// The result value (only valid if error_code == ERROR_SUCCESS)
+        /// </summary>
+        [FieldOffset(4)] // i32 is 4 bytes
+        internal int result;
+    }
+    
     // DLL name - platform-specific
     // On Windows, LibraryImport automatically adds .dll extension
     // On Unix, we need the full name with extension
@@ -37,9 +60,12 @@ internal static partial class NativeMethods
     /// <summary>
     /// Adds two 32-bit integers.
     /// </summary>
+    /// <param name="a">First number</param>
+    /// <param name="b">Second number</param>
+    /// <returns>CalculatorResult containing error code and result</returns>
     [LibraryImport(DllName, EntryPoint = "calculator_add")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial int calculator_add(int a, int b);
+    internal static partial CalculatorResult calculator_add(int a, int b);
     
     /// <summary>
     /// Adds two 64-bit floating point numbers.

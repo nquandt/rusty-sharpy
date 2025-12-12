@@ -42,9 +42,31 @@ internal static partial int calculator_add(int a, int b);
 
 ```csharp
 using System.Runtime.CompilerServices;  // For CallConvCdecl
-using System.Runtime.InteropServices;    // For LibraryImport
+using System.Runtime.InteropServices;    // For LibraryImport, StructLayout, FieldOffset
 using System.Runtime.InteropServices.Marshalling;  // For UnmanagedCallConv
 ```
+
+### Struct Layout Guarantees
+
+**Important**: `[StructLayout(LayoutKind.Sequential)]` does NOT guarantee C-compatible layout. It uses CLR alignment rules which may differ from C.
+
+For guaranteed compatibility with Rust's `#[repr(C)]` structs, use `LayoutKind.Explicit` with `[FieldOffset]` attributes:
+
+```csharp
+[StructLayout(LayoutKind.Explicit)]
+internal struct CalculatorResult
+{
+    [FieldOffset(0)]
+    internal int error_code;  // i32 = 4 bytes
+    
+    [FieldOffset(4)]  // Next field starts after 4 bytes
+    internal int result;  // i32 = 4 bytes
+}
+```
+
+This explicitly controls the memory layout to match Rust's `#[repr(C)]` struct exactly.
+
+**Alternative**: For simple structs with same-sized fields, `LayoutKind.Sequential` often works, but `LayoutKind.Explicit` is safer and more explicit.
 
 ### Benefits
 

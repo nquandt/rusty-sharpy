@@ -19,15 +19,19 @@ public static class Calculator
     /// <exception cref="CalculatorException">Thrown if overflow occurs</exception>
     public static int Add(int a, int b)
     {
-        var result = NativeMethods.calculator_add(a, b);
+        var calcResult = NativeMethods.calculator_add(a, b);
         
         // Check for error codes
-        if (result == NativeMethods.ERROR_OVERFLOW)
+        if (calcResult.error_code != NativeMethods.ERROR_SUCCESS)
         {
-            throw new CalculatorException("Integer overflow occurred during addition");
+            if (calcResult.error_code == NativeMethods.ERROR_OVERFLOW)
+            {
+                throw new CalculatorException("Integer overflow occurred during addition");
+            }
+            throw new CalculatorException($"Calculator operation failed with error code: {calcResult.error_code}");
         }
         
-        return result;
+        return calcResult.result;
     }
     
     /// <summary>

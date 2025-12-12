@@ -19,6 +19,6 @@ This document describes the architecture for a cross-platform 2D graphics render
 | Rendering Kernel | Rust + wgpu/OpenGL | Cross-platform graphics, window management |
 | Window/Input | winit | Cross-platform windowing and input |
 | Bindings | csbindgen | Automatic C# binding generation |
-| Framework | C# (.NET 8+) | Developer-facing API, game logic |
+| Framework | C# (.NET 10+) | Developer-facing API, game logic |
 | Interop | LibraryImport | High-performance FFI |
 

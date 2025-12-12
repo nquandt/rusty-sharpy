@@ -40,6 +40,7 @@ When working with FFI boundaries:
 4. **Strings**: Pass as `*const u8` + `usize` length, UTF-8 encoded
 5. **Error handling**: Return error codes (i32), never panic across FFI
 6. **Memory ownership**: Rust allocates buffers, C# writes to them, Rust frees them
+7. **⚠️ CRITICAL - Memory Layout**: Struct layouts MUST match exactly. Use `[StructLayout(LayoutKind.Explicit)]` with `[FieldOffset]` in C# to guarantee compatibility with Rust's `#[repr(C)]`. `LayoutKind.Sequential` does NOT guarantee C-compatible layout and can cause silent data corruption.
 
 ### 3. Command Buffer Pattern
 
@@ -276,19 +277,53 @@ public class NewResource : IDisposable
 
 ### Rust Tests
 
-- Unit tests in `src/` modules using `#[cfg(test)]`
-- Integration tests in `tests/` directory
-- Test FFI functions with C-compatible test harness
-- Test memory safety (no leaks, no use-after-free)
+Rust has two standard test organization patterns:
+
+1. **Unit Tests** - Co-located in `src/` modules using `#[cfg(test)] mod tests { ... }`
+   - Test private implementation details
+   - Test individual functions/modules
+   - Standard practice for small, focused tests
+   - Only compiled when running tests (`cargo test`)
+
+2. **Integration Tests** - Separate files in `tests/` directory
+   - Test public API as external users would
+   - Each file is compiled as a separate binary
+   - Better for FFI testing (tests the actual exported functions)
+   - Can test cross-language compatibility
+
+**For FFI libraries, prefer integration tests** because they:
+- Test the actual exported functions (not internal helpers)
+- Verify the public API works correctly
+- Can test memory layout compatibility
+- Better match how the library is actually used
 
 ```rust
+// tests/integration_tests.rs - Integration tests
+use calculator_engine::{calculator_add, CalculatorResult, ERROR_SUCCESS};
+
+#[test]
+fn test_add_basic() {
+    let result = calculator_add(5, 3);
+    assert_eq!(result.error_code, ERROR_SUCCESS);
+    assert_eq!(result.result, 8);
+}
+
+#[test]
+fn test_struct_size() {
+    // Verify struct size matches C# definition
+    assert_eq!(std::mem::size_of::<CalculatorResult>(), 8);
+}
+```
+
+```rust
+// src/lib.rs - Unit tests (for internal helpers only)
 #[cfg(test)]
 mod tests {
     use super::*;
     
     #[test]
-    fn test_command_buffer_processing() {
-        // Test implementation
+    fn test_internal_helper() {
+        // Test private implementation details
     }
 }
 ```
@@ -422,6 +457,13 @@ mod web_impl {
    - ✅ Note: csbindgen doesn't support LibraryImport yet, so manually convert after generation
    - ✅ Use `[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]` for C calling convention
 
+10. **❌ Don't use LayoutKind.Sequential for FFI structs**
+    - ✅ Use `LayoutKind.Explicit` with `[FieldOffset]` for guaranteed C-compatible layout
+    - ✅ `Sequential` uses CLR alignment rules which may differ from C alignment
+    - ✅ Explicit offsets prevent silent data corruption from layout mismatches
+    - ✅ Always verify struct sizes match between Rust and C#
+    - ✅ Test on multiple platforms (x86, x64, ARM) to catch layout issues
+
 ## Getting Help
 
 When stuck:
@@ -441,7 +483,7 @@ When stuck:
 | `u32` | `uint` |
 | `f32` | `float` |
 | `*const u8` | `byte*` (unsafe) |
-| `#[repr(C)] struct` | `[StructLayout(Sequential)] struct` |
+| `#[repr(C)] struct` | `[StructLayout(Explicit)] struct` with `[FieldOffset]` |
 
 ### Command Buffer Lifecycle
 

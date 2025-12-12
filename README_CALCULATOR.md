@@ -29,7 +29,7 @@ This is a simple calculator application demonstrating the FFI patterns used in t
 ### Prerequisites
 
 - Rust toolchain (install from https://rustup.rs/)
-- .NET SDK 8.0 or later
+- .NET SDK 10.0 or later
 - csbindgen (will be downloaded automatically via build.rs)
 
 ### Build Steps
@@ -57,7 +57,7 @@ dotnet run --project CalculatorApp/CalculatorApp.csproj
 
 Or run the executable directly:
 ```bash
-CalculatorApp/bin/Release/net8.0/CalculatorApp.exe
+CalculatorApp/bin/Release/net10.0/CalculatorApp.exe
 ```
 
 ## Patterns Demonstrated

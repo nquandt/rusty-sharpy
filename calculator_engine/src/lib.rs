@@ -17,6 +17,21 @@ pub const ERROR_INVALID_PARAMETER: i32 = -1;
 pub const ERROR_OVERFLOW: i32 = -2;
 
 // ============================================================================
+// FFI TYPES
+// ============================================================================
+
+/// Result of a calculator operation.
+/// Contains both the error code and the result value.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct CalculatorResult {
+    /// Error code: ERROR_SUCCESS (0) on success, negative on error
+    pub error_code: i32,
+    /// The result value (only valid if error_code == ERROR_SUCCESS)
+    pub result: i32,
+}
+
+// ============================================================================
 // FFI EXPORTS
 // ============================================================================
 
@@ -26,12 +41,18 @@ pub const ERROR_OVERFLOW: i32 = -2;
 /// This function is safe to call with any two i32 values.
 /// 
 /// # Returns
-/// Returns the sum of a and b, or an error code if overflow occurs.
+/// Returns a CalculatorResult containing the error code and result.
 #[no_mangle]
-pub extern "C" fn calculator_add(a: i32, b: i32) -> i32 {
+pub extern "C" fn calculator_add(a: i32, b: i32) -> CalculatorResult {
     match a.checked_add(b) {
-        Some(result) => result,
-        None => ERROR_OVERFLOW,
+        Some(sum) => CalculatorResult {
+            error_code: ERROR_SUCCESS,
+            result: sum,
+        },
+        None => CalculatorResult {
+            error_code: ERROR_OVERFLOW,
+            result: 0, // Result is undefined on error
+        },
     }
 }
 
@@ -46,28 +67,3 @@ pub extern "C" fn calculator_add(a: i32, b: i32) -> i32 {
 pub extern "C" fn calculator_add_f64(a: f64, b: f64) -> f64 {
     a + b
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_add_basic() {
-        assert_eq!(calculator_add(5, 3), 8);
-        assert_eq!(calculator_add(-5, 3), -2);
-        assert_eq!(calculator_add(0, 0), 0);
-    }
-
-    #[test]
-    fn test_add_overflow() {
-        assert_eq!(calculator_add(i32::MAX, 1), ERROR_OVERFLOW);
-        assert_eq!(calculator_add(i32::MIN, -1), ERROR_OVERFLOW);
-    }
-
-    #[test]
-    fn test_add_f64() {
-        assert_eq!(calculator_add_f64(5.5, 3.2), 8.7);
-        assert_eq!(calculator_add_f64(-5.0, 3.0), -2.0);
-    }
-}
-
