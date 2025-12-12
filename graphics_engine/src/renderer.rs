@@ -163,34 +163,29 @@ impl RenderState {
     }
     
     pub fn render(&mut self, command_count: usize) -> Result<(), String> {
-        log::info!("Render called with command_count: {}", command_count);
-        
         let output = self
             .surface
             .get_current_texture()
             .map_err(|e| format!("Failed to get current texture: {:?}", e))?;
-        
+
         let view = output
             .texture
             .create_view(&TextureViewDescriptor::default());
-        
+
         // Process commands first to determine clear color and collect rectangles
         let commands = unsafe {
             std::slice::from_raw_parts(self.command_buffer_ptr, command_count)
         };
-        
+
         // Find clear command
         let mut clear_color = [0.0, 0.0, 0.0, 1.0]; // Default to black
         let mut rectangles = Vec::new();
         let mut text_commands = Vec::new();
-        
-        for (i, cmd) in commands.iter().enumerate() {
-            log::info!("Command {}: type={} (expected CLEAR=0, RECT=1, TEXT=2)", i, cmd.command_type);
+
+        for cmd in commands.iter() {
             match cmd.command_type {
                 COMMAND_CLEAR => {
-                    log::info!("Clear command: raw color=0x{:08X}", cmd.data.clear_color);
                     clear_color = unpack_color(cmd.data.clear_color);
-                    log::info!("Clear command: unpacked color={:?}", clear_color);
                 }
                 COMMAND_RECTANGLE => {
                     rectangles.push(RectangleData {
@@ -200,34 +195,28 @@ impl RenderState {
                         height: cmd.data.rect_height,
                         color: cmd.data.rect_color,
                     });
-                    log::debug!("Rectangle command: x={}, y={}, w={}, h={}, color={}", 
-                        cmd.data.rect_x, cmd.data.rect_y, cmd.data.rect_width, cmd.data.rect_height, cmd.data.rect_color);
                 }
                 COMMAND_TEXT => {
-                    // Store text command for processing
                     text_commands.push((cmd.data.text_x, cmd.data.text_y, cmd.data.text_size, cmd.data.text_color, cmd.data.text_ptr, cmd.data.text_len));
-                    log::debug!("Text command: x={}, y={}, size={}, color={}, len={}", 
-                        cmd.data.text_x, cmd.data.text_y, cmd.data.text_size, cmd.data.text_color, cmd.data.text_len);
                 }
                 _ => {
+                    // Unknown command type - silently skip in release builds
+                    #[cfg(debug_assertions)]
                     log::warn!("Unknown command type: {}", cmd.command_type);
                 }
             }
         }
         
-        log::info!("Processed {} commands: {} rectangles, {} text commands, clear_color={:?}", 
-            command_count, rectangles.len(), text_commands.len(), clear_color);
-        
         // Now create encoder and render pass with the correct clear color
-        let mut encoder = self
+            let mut encoder = self
             .device
             .create_command_encoder(&CommandEncoderDescriptor {
-                label: Some("Render Encoder"),
+                label: None, // No label in release for performance
             });
         
         {
             let mut render_pass = encoder.begin_render_pass(&RenderPassDescriptor {
-                label: Some("Render Pass"),
+                label: None, // No label in release for performance
                 color_attachments: &[Some(RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
@@ -247,42 +236,15 @@ impl RenderState {
                 timestamp_writes: None,
             });
             
-            // Render rectangles if any
-            if !rectangles.is_empty() {
-                log::info!("Rendering {} rectangles", rectangles.len());
-                render_pass.set_pipeline(&self.render_pipeline);
-                
-                // Set viewport to match window size (important for proper rendering)
-                render_pass.set_viewport(0.0, 0.0, self.size.width as f32, self.size.height as f32, 0.0, 1.0);
-                
-                // Convert rectangles to vertices
-                let vertices = rectangles_to_vertices(&rectangles, self.size.width as f32, self.size.height as f32);
-                log::info!("Generated {} vertices for rectangles", vertices.len());
-                
-                // Log first few vertices for debugging
-                if !vertices.is_empty() {
-                    log::info!("First vertex: position={:?}, color={:?}", vertices[0].position, vertices[0].color);
-                    if vertices.len() >= 3 {
-                        log::info!("First 3 vertices: {:?}, {:?}, {:?}", 
-                            vertices[0].position, vertices[1].position, vertices[2].position);
-                    }
-                }
-                
-                // Create vertex buffer
-                let vertex_buffer = self.device.create_buffer_init(&util::BufferInitDescriptor {
-                    label: Some("Rectangle Vertex Buffer"),
-                    contents: bytemuck::cast_slice(&vertices),
-                    usage: BufferUsages::VERTEX,
-                });
-                
-                render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
-                render_pass.draw(0..vertices.len() as u32, 0..1);
-                log::info!("Issued draw call for {} vertices", vertices.len());
-            }
+            // Set viewport once (applies to all draws)
+            render_pass.set_viewport(0.0, 0.0, self.size.width as f32, self.size.height as f32, 0.0, 1.0);
+            render_pass.set_pipeline(&self.render_pipeline);
             
-            // Render text (converted to rectangles)
+            // Collect all rectangles (including text rectangles) into one batch
+            let mut all_rectangles = rectangles;
+            
+            // Process text commands and convert to rectangles
             if !text_commands.is_empty() {
-                let mut text_rectangles = Vec::new();
                 for (x, y, size, color, text_ptr, text_len) in &text_commands {
                     if text_ptr.is_null() || *text_len == 0 {
                         continue;
@@ -294,7 +256,6 @@ impl RenderState {
                     };
                     
                     let Ok(text) = std::str::from_utf8(text_bytes) else {
-                        log::warn!("Invalid UTF-8 in text command");
                         continue;
                     };
                     
@@ -306,38 +267,37 @@ impl RenderState {
                     
                     for ch in text.chars() {
                         if ch == '\n' {
-                            // Newline: move to next line
                             current_x = *x;
-                            // Note: We don't track Y position for newlines in this simple implementation
                             continue;
                         }
                         
                         // Get glyph and rasterize
                         let glyph = self.font.glyph(ch).scaled(scale).positioned(point(current_x, start_y));
                         let pixel_rects = rasterize_glyph(&glyph, *color);
-                        text_rectangles.extend(pixel_rects);
+                        all_rectangles.extend(pixel_rects);
                         
                         // Advance to next character position
                         current_x += glyph.unpositioned().h_metrics().advance_width;
                     }
                 }
-                
-                if !text_rectangles.is_empty() {
-                    log::info!("Rendering {} text rectangles", text_rectangles.len());
-                    render_pass.set_pipeline(&self.render_pipeline);
-                    render_pass.set_viewport(0.0, 0.0, self.size.width as f32, self.size.height as f32, 0.0, 1.0);
-                    
-                    let text_vertices = rectangles_to_vertices(&text_rectangles, self.size.width as f32, self.size.height as f32);
-                    let text_vertex_buffer = self.device.create_buffer_init(&util::BufferInitDescriptor {
-                        label: Some("Text Vertex Buffer"),
-                        contents: bytemuck::cast_slice(&text_vertices),
-                        usage: BufferUsages::VERTEX,
-                    });
-                    
-                    render_pass.set_vertex_buffer(0, text_vertex_buffer.slice(..));
-                    render_pass.draw(0..text_vertices.len() as u32, 0..1);
-                }
             }
+            
+            // Single draw call for all rectangles (rectangles + text)
+            if !all_rectangles.is_empty() {
+                // Convert all rectangles to vertices
+                let vertices = rectangles_to_vertices(&all_rectangles, self.size.width as f32, self.size.height as f32);
+                
+                // Create vertex buffer
+                let vertex_buffer = self.device.create_buffer_init(&util::BufferInitDescriptor {
+                    label: None, // No label in release for performance
+                    contents: bytemuck::cast_slice(&vertices),
+                    usage: BufferUsages::VERTEX,
+                });
+                
+                render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
+                render_pass.draw(0..vertices.len() as u32, 0..1);
+            }
+            
         }
         
         self.queue.submit(std::iter::once(encoder.finish()));
@@ -430,9 +390,6 @@ fn rectangles_to_vertices(rects: &[RectangleData], window_width: f32, window_hei
         let y0 = 1.0 - (rect.y / window_height) * 2.0; // Flip Y: screen top=0 -> NDC top=1
         let x1 = ((rect.x + rect.width) / window_width) * 2.0 - 1.0;
         let y1 = 1.0 - ((rect.y + rect.height) / window_height) * 2.0; // Flip Y
-        
-        log::debug!("Rectangle: screen=({}, {}) size=({}, {}) -> NDC=({}, {}) to ({}, {})", 
-            rect.x, rect.y, rect.width, rect.height, x0, y0, x1, y1);
         
         // Triangle 1: top-left, top-right, bottom-left
         vertices.push(Vertex {
