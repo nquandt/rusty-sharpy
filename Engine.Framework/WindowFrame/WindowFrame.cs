@@ -80,7 +80,7 @@ public sealed class FrameInputEventBus
 /// </summary>
 public abstract class WindowFrame
 {
-    private Window? _window;
+    private IWindow? _window;
     private Rectangle _bounds;
     private Func<float, float, Rectangle>? _boundsFunction;
     private bool _visible = true;
@@ -107,7 +107,7 @@ public abstract class WindowFrame
     /// which is now available via the DeltaTime property). If you find yourself needing
     /// Window.Width/Height, you're likely making a coordinate system mistake.
     /// </summary>
-    public Window? Window => _window;
+    public IWindow? Window => _window;
     
     /// <summary>
     /// Gets the width of this frame in frame-local coordinates.
@@ -190,11 +190,20 @@ public abstract class WindowFrame
     /// Gets or sets the z-order of this frame.
     /// Lower values render first (appear behind).
     /// Higher values receive input first.
+    /// Changing this value automatically re-sorts the window's frame list.
     /// </summary>
     public int ZOrder
     {
         get => _zOrder;
-        set => _zOrder = value;
+        set
+        {
+            if (_zOrder != value)
+            {
+                _zOrder = value;
+                // Re-sort frames in the window when z-order changes
+                _window?.ResortFrames();
+            }
+        }
     }
     
     /// <summary>
@@ -313,7 +322,7 @@ public abstract class WindowFrame
     /// <summary>
     /// Attaches this frame to a window.
     /// </summary>
-    internal void Attach(Window window, Func<float, float, Rectangle>? boundsFunction)
+    internal void Attach(IWindow window, Func<float, float, Rectangle>? boundsFunction)
     {
         if (_window != null)
         {

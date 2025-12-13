@@ -17,7 +17,7 @@ namespace Engine.Framework;
 /// </summary>
 public class GameApplication : IDisposable
 {
-    private readonly List<Window> _windows = new();
+    private readonly List<IWindow> _windows = new();
     private bool _disposed;
     private bool _running;
     private readonly Stopwatch _frameTimer = Stopwatch.StartNew();
@@ -35,7 +35,7 @@ public class GameApplication : IDisposable
     /// <summary>
     /// Gets the collection of all windows.
     /// </summary>
-    protected IReadOnlyList<Window> Windows => _windows;
+    protected IReadOnlyList<IWindow> Windows => _windows;
     
     /// <summary>
     /// Gets the current game state.
@@ -73,7 +73,7 @@ public class GameApplication : IDisposable
     /// app.Run();
     /// </code>
     /// </example>
-    public GameApplication(params Window[] windows)
+    public GameApplication(params IWindow[] windows)
     {
         if (windows == null || windows.Length == 0)
         {
@@ -240,7 +240,7 @@ public class GameApplication : IDisposable
     /// Removes a window from the application and disposes it.
     /// Called automatically when a window requests to close.
     /// </summary>
-    private void DestroyWindow(Window window)
+    private void DestroyWindow(IWindow window)
     {
         System.Diagnostics.Debug.WriteLine($"[GameApplication] DestroyWindow: Removing window {window.Id}");
         _windows.Remove(window);
@@ -268,12 +268,10 @@ public class GameApplication : IDisposable
         _frameTimer.Restart();
         _lastFrameTime = 0;
         
-        // Track if we started in headless mode (no windows at start)
-        bool startedHeadless = _windows.Count == 0;
-        
-        // Headless mode: run until Exit() is called
-        // Windowed mode: run until Exit() is called OR all windows are closed
-        while (_running && (_windows.Count > 0 || startedHeadless))
+        // Run until Exit() is called OR all windows are closed
+        // Note: HeadlessWindow instances never return false from PollEvents(),
+        // so they will keep the loop running until Exit() is called
+        while (_running && _windows.Count > 0)
         {
             // ================================================================
             // AAA Game Loop Structure (matching example document)
@@ -282,61 +280,54 @@ public class GameApplication : IDisposable
             // Phase 1: Calculate Delta Time
             var deltaTime = CalculateDeltaTime();
             
-            // Phase 2: Poll Platform Events → Queue InputEvents (only if we have windows)
-            if (_windows.Count > 0)
+            // Phase 2: Poll Platform Events → Queue InputEvents
+            // Collect windows to destroy (we don't modify _windows during iteration)
+            var windowsToDestroy = new List<IWindow>();
+            
+            foreach (var window in _windows)
             {
-                var windowsToDestroy = new List<Window>();
-                
-                foreach (var window in _windows.ToArray())
+                if (!window.PollEvents())
                 {
-                    if (!window.PollEvents())
-                    {
-                        // Window wants to close - mark for destruction
-                        System.Diagnostics.Debug.WriteLine($"[GameApplication] Window {window.Id} requested close, marking for destruction");
-                        windowsToDestroy.Add(window);
-                    }
-                }
-                
-                // Destroy windows that want to close
-                foreach (var window in windowsToDestroy)
-                {
-                    DestroyWindow(window);
+                    // Window wants to close - mark for destruction
+                    System.Diagnostics.Debug.WriteLine($"[GameApplication] Window {window.Id} requested close, marking for destruction");
+                    windowsToDestroy.Add(window);
                 }
             }
             
-            // Exit immediately if no windows remain (unless we started headless)
+            // Destroy windows that want to close
+            foreach (var window in windowsToDestroy)
+            {
+                DestroyWindow(window);
+            }
+            
+            // Exit immediately if no windows remain
             // The while loop condition will also check this, but we break early to avoid unnecessary work
-            if (_windows.Count == 0 && !startedHeadless)
+            if (_windows.Count == 0)
             {
                 System.Diagnostics.Debug.WriteLine("[GameApplication] No windows remaining, setting _running = false and breaking loop");
                 _running = false;
                 break; // Exit the while loop immediately
             }
             
-            // Phase 3: Process Deferred Events → Update InputManager state (only if we have windows)
-            if (_windows.Count > 0)
+            // Phase 3: Process Deferred Events → Update InputManager state
+            // Safe to iterate directly - windows are only removed in Phase 2, and we break if none remain
+            foreach (var window in _windows)
             {
-                foreach (var window in _windows.ToArray())
-                {
-                    window.Input.ProcessEvents();
-                }
+                window.Input.ProcessEvents();
             }
             
-            // Phase 4: Distribute Input Events → Route to WindowFrames (only if we have windows)
-            if (_windows.Count > 0)
+            // Phase 4: Distribute Input Events → Route to WindowFrames
+            foreach (var window in _windows)
             {
-                foreach (var window in _windows.ToArray())
-                {
-                    // Set deltaTime for input subscriptions
-                    window.Input.SetDeltaTime((float)deltaTime);
-                    
-                    // Route events to frames BEFORE distributing to subscriptions
-                    // This allows frames to handle events first, then subscriptions handle remaining events
-                    RouteEventsToFrames(window);
-                    
-                    // Distribute events to input subscriptions (with deltaTime available)
-                    window.Input.DistributeEvents();
-                }
+                // Set deltaTime for input subscriptions
+                window.Input.SetDeltaTime((float)deltaTime);
+                
+                // Route events to frames BEFORE distributing to subscriptions
+                // This allows frames to handle events first, then subscriptions handle remaining events
+                RouteEventsToFrames(window);
+                
+                // Distribute events to input subscriptions (with deltaTime available)
+                window.Input.DistributeEvents();
             }
             
             // Phase 4.5: Update Game State → OnUpdateState(state)
@@ -346,53 +337,48 @@ public class GameApplication : IDisposable
             _state.TotalTime += (float)deltaTime;
             OnUpdateState(_state);
             
-            // Phase 5: Update Phase → Update all enabled frames (only if we have windows)
-            if (_windows.Count > 0)
+            // Phase 5: Update Phase → Update all enabled frames
+            foreach (var window in _windows)
             {
-                foreach (var window in _windows.ToArray())
+                foreach (var frame in window.Frames)
                 {
-                    foreach (var frame in window.GetFramesForRender())
-                    {
-                        frame.Update((float)deltaTime);
-                    }
+                    frame.Update((float)deltaTime);
                 }
             }
             
-            // Phase 6: Render Phase → Render all visible frames (only if we have windows)
-            if (_windows.Count > 0)
+            // Phase 6: Render Phase → Render all visible frames
+            foreach (var window in _windows)
             {
-                foreach (var window in _windows.ToArray())
+                unsafe
                 {
-                    unsafe
+                    var renderer = window.BeginFrame();
+                    if (renderer != null)
                     {
-                        var renderer = window.BeginFrame();
-                        if (renderer != null)
+                        // Render frames in z-order (lowest first = behind)
+                        // Frames are already sorted by z-order ascending
+                        foreach (var frame in window.Frames)
                         {
-                            // Render frames in z-order (lowest first = behind)
-                            foreach (var frame in window.GetFramesForRender())
+                            frame.Render(renderer);
+                        }
+                        
+                        // Get context before disposing (dispose sets command_count)
+                        var context = renderer.GetContext();
+                        renderer.Dispose(); // Sets command_count in context
+                        if (context != null)
+                        {
+                            unsafe
                             {
-                                frame.Render(renderer);
-                            }
-                            
-                            // Get context before disposing (dispose sets command_count)
-                            var context = renderer.GetContext();
-                            renderer.Dispose(); // Sets command_count in context
-                            if (context != null)
-                            {
-                                window.EndFrame(context, renderer);
+                                window.EndFrame((IntPtr)context, renderer);
                             }
                         }
                     }
                 }
             }
             
-            // Phase 7: End Frame → Clear frame-specific state (only if we have windows)
-            if (_windows.Count > 0)
+            // Phase 7: End Frame → Clear frame-specific state
+            foreach (var window in _windows)
             {
-                foreach (var window in _windows.ToArray())
-                {
-                    window.Input.EndFrame();
-                }
+                window.Input.EndFrame();
             }
         }
         
@@ -411,10 +397,6 @@ public class GameApplication : IDisposable
         _running = false;
     }
     
-    /// <summary>
-    /// Gets whether this application is running in headless mode (no windows).
-    /// </summary>
-    protected bool IsHeadless() => _windows.Count == 0;
     
     // ========================================================================
     // PRIVATE IMPLEMENTATION
@@ -431,7 +413,7 @@ public class GameApplication : IDisposable
     /// Mouse events are only routed to frames that contain the mouse position.
     /// Keyboard events are routed to all enabled frames until one consumes it.
     /// </summary>
-    private void RouteEventsToFrames(Window window)
+    private void RouteEventsToFrames(IWindow window)
     {
         var queuedEvents = window.Input.GetQueuedEvents();
         if (queuedEvents.Count == 0)
@@ -442,7 +424,8 @@ public class GameApplication : IDisposable
             var mousePos = GetMousePositionFromEvent(evt);
             
             // Route to frames in z-order (highest first)
-            foreach (var frame in window.GetFramesForInput())
+            // Iterate in reverse since frames are sorted ascending for rendering
+            foreach (var frame in window.Frames.Reverse())
             {
                 if (!frame.Enabled)
                     continue;
@@ -570,7 +553,7 @@ public class GameApplication : IDisposable
     /// </example>
     public sealed class Builder
     {
-        private readonly List<Window> _windows = new();
+        private readonly List<IWindow> _windows = new();
         
         internal Builder() { }
         
@@ -594,6 +577,20 @@ public class GameApplication : IDisposable
         public WindowBuilder AddWindow(string title, int width, int height, bool resizable = true, bool vsync = true)
         {
             var window = new Window(title, width, height, resizable, vsync);
+            _windows.Add(window);
+            return new WindowBuilder(this, window);
+        }
+        
+        /// <summary>
+        /// Adds a headless window to the application and returns a window builder for configuring frames.
+        /// Use this for headless applications that don't need a visible window.
+        /// </summary>
+        /// <param name="width">Virtual width in pixels (default: 1920)</param>
+        /// <param name="height">Virtual height in pixels (default: 1080)</param>
+        /// <returns>A window builder for adding frames to this window</returns>
+        public WindowBuilder AddHeadlessWindow(int width = 1920, int height = 1080)
+        {
+            var window = new HeadlessWindow(width, height);
             _windows.Add(window);
             return new WindowBuilder(this, window);
         }
@@ -655,9 +652,9 @@ public class GameApplication : IDisposable
     public sealed class WindowBuilder
     {
         private readonly Builder _appBuilder;
-        private readonly Window _window;
+        private readonly IWindow _window;
         
-        internal WindowBuilder(Builder appBuilder, Window window)
+        internal WindowBuilder(Builder appBuilder, IWindow window)
         {
             _appBuilder = appBuilder;
             _window = window;

@@ -12,7 +12,7 @@ namespace Engine.Framework.Input;
 /// </summary>
 public class InputManager
 {
-    private readonly Window _window;
+    private readonly IWindow _window;
     private readonly HashSet<uint> _keysDown = new();
     private readonly HashSet<uint> _keysPressed = new();
     private readonly List<InputEvent> _eventQueue = new();
@@ -58,7 +58,7 @@ public class InputManager
         }
     }
     
-    internal InputManager(Window window)
+    internal InputManager(IWindow window)
     {
         _window = window ?? throw new ArgumentNullException(nameof(window));
     }
@@ -72,19 +72,13 @@ public class InputManager
         // Clear pressed keys from last frame
         _keysPressed.Clear();
         
-        // Retrieve events from Rust
-        const int maxEvents = 256;
-        unsafe
+        // Retrieve events from the window (window is responsible for its event source)
+        var events = _window.RetrieveEvents();
+        
+        // Process each event
+        foreach (var evt in events)
         {
-            var events = stackalloc Native.InputEvent[maxEvents];
-            var count = NativeMethods.window_get_events(_window.GetHandle(), events, (nuint)maxEvents);
-            
-            // Process each event
-            for (nuint i = 0; i < count; i++)
-            {
-                var evt = events[i];
-                ProcessEvent(evt);
-            }
+            ProcessEvent(evt.ToNative());
         }
     }
     
@@ -172,6 +166,31 @@ public class InputManager
     internal IReadOnlyList<InputEvent> GetQueuedEvents()
     {
         return _eventQueue;
+    }
+    
+    /// <summary>
+    /// Injects an input event programmatically.
+    /// Useful for testing, automation, and headless window simulation.
+    /// The event will be processed and distributed through the normal event pipeline.
+    /// </summary>
+    /// <param name="evt">The event to inject</param>
+    public void InjectEvent(InputEvent evt)
+    {
+        ProcessEvent(evt.ToNative());
+    }
+    
+    /// <summary>
+    /// Injects multiple input events programmatically.
+    /// Useful for testing, automation, and headless window simulation.
+    /// Events will be processed and distributed through the normal event pipeline.
+    /// </summary>
+    /// <param name="events">The events to inject</param>
+    public void InjectEvents(System.Collections.Generic.IEnumerable<InputEvent> events)
+    {
+        foreach (var evt in events)
+        {
+            ProcessEvent(evt.ToNative());
+        }
     }
     
     /// <summary>

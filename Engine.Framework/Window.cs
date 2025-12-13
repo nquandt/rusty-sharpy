@@ -15,7 +15,7 @@ namespace Engine.Framework;
 /// <summary>
 /// Represents a window that can display graphics.
 /// </summary>
-public sealed class Window : IDisposable
+public sealed class Window : IWindow
 {
     private readonly WindowHandle _handle;
     private bool _disposed;
@@ -48,9 +48,41 @@ public sealed class Window : IDisposable
     public IReadOnlyList<WindowFrame> Frames => _frames;
     
     /// <summary>
-    /// Gets the window handle for native calls.
+    /// Gets the window handle value for native calls.
+    /// </summary>
+    public uint GetHandleValue() => _handle.value;
+    
+    /// <summary>
+    /// Gets the window handle for native calls (internal use).
     /// </summary>
     internal WindowHandle GetHandle() => _handle;
+    
+    /// <summary>
+    /// Retrieves input events from the native window.
+    /// </summary>
+    public System.Collections.Generic.IReadOnlyList<Input.InputEvent> RetrieveEvents()
+    {
+        if (_disposed)
+        {
+            return Array.Empty<Input.InputEvent>();
+        }
+        
+        const int maxEvents = 256;
+        var events = new List<Input.InputEvent>();
+        
+        unsafe
+        {
+            var nativeEvents = stackalloc Native.InputEvent[maxEvents];
+            var count = NativeMethods.window_get_events(_handle, nativeEvents, (nuint)maxEvents);
+            
+            for (nuint i = 0; i < count; i++)
+            {
+                events.Add(new Input.InputEvent(nativeEvents[i]));
+            }
+        }
+        
+        return events;
+    }
     
     /// <summary>
     /// Gets or sets the window title.
@@ -107,7 +139,7 @@ public sealed class Window : IDisposable
     /// Polls window events. Should be called every frame.
     /// </summary>
     /// <returns>True if window should continue, false if window should close</returns>
-    internal bool PollEvents()
+    public bool PollEvents()
     {
         if (_disposed)
         {
@@ -142,7 +174,7 @@ public sealed class Window : IDisposable
     /// Begins a new frame and returns a renderer for drawing.
     /// </summary>
     /// <returns>Renderer instance, or null if rendering is not available</returns>
-    internal unsafe Renderer? BeginFrame()
+    public unsafe Renderer? BeginFrame()
     {
         if (_disposed)
         {
@@ -164,13 +196,14 @@ public sealed class Window : IDisposable
     /// <param name="context">The render context from BeginFrame</param>
     /// <param name="renderer">The renderer that was used (for cleanup)</param>
     /// <returns>True on success, false on failure</returns>
-    internal unsafe bool EndFrame(RenderContext* context, Renderer? renderer)
+    public unsafe bool EndFrame(IntPtr contextPtr, Renderer? renderer)
     {
-        if (_disposed || context == null)
+        if (_disposed || contextPtr == IntPtr.Zero)
         {
             return false;
         }
         
+        var context = (RenderContext*)contextPtr;
         var result = NativeMethods.window_end_frame(_handle, context);
         
         // Free text buffers after Rust has processed them
@@ -200,6 +233,7 @@ public sealed class Window : IDisposable
     /// <summary>
     /// Adds a frame to this window with the specified bounds function.
     /// The frame will be attached and OnAttach() will be called.
+    /// Frames are automatically maintained in sorted order by z-order (ascending).
     /// </summary>
     /// <param name="frame">The frame to add</param>
     /// <param name="getBounds">Function that calculates the frame's bounds based on window dimensions</param>
@@ -215,8 +249,10 @@ public sealed class Window : IDisposable
             throw new InvalidOperationException($"Frame '{frame.Id}' is already added to this window");
         }
         
-        _frames.Add(frame);
         frame.Attach(this, getBounds);
+        _frames.Add(frame);
+        // Maintain sorted order by z-order (ascending for rendering)
+        _frames.Sort((a, b) => a.ZOrder.CompareTo(b.ZOrder));
     }
     
     /// <summary>
@@ -246,20 +282,13 @@ public sealed class Window : IDisposable
     }
     
     /// <summary>
-    /// Gets frames sorted by z-order (lowest first for rendering, highest first for input).
+    /// Re-sorts frames by z-order. Called automatically when a frame's ZOrder changes.
     /// </summary>
-    internal IEnumerable<WindowFrame> GetFramesForRender()
+    public void ResortFrames()
     {
-        return _frames.OrderBy(f => f.ZOrder);
+        _frames.Sort((a, b) => a.ZOrder.CompareTo(b.ZOrder));
     }
     
-    /// <summary>
-    /// Gets frames sorted by z-order (highest first for input routing).
-    /// </summary>
-    internal IEnumerable<WindowFrame> GetFramesForInput()
-    {
-        return _frames.OrderByDescending(f => f.ZOrder);
-    }
     
     public void Dispose()
     {
