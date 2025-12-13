@@ -111,10 +111,16 @@ public sealed class Window : IDisposable
     {
         if (_disposed)
         {
+            System.Diagnostics.Debug.WriteLine($"[Window] PollEvents: Window {Id} is disposed, returning false");
             return false;
         }
         
-        return NativeMethods.window_poll_events(_handle);
+        var result = NativeMethods.window_poll_events(_handle);
+        if (!result)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Window] PollEvents: Window {Id} should close (poll_events returned false)");
+        }
+        return result;
     }
     
     /// <summary>
@@ -192,13 +198,17 @@ public sealed class Window : IDisposable
     }
     
     /// <summary>
-    /// Adds a frame to this window.
+    /// Adds a frame to this window with the specified bounds function.
     /// The frame will be attached and OnAttach() will be called.
     /// </summary>
-    public void AddFrame(WindowFrame frame)
+    /// <param name="frame">The frame to add</param>
+    /// <param name="getBounds">Function that calculates the frame's bounds based on window dimensions</param>
+    public void AddFrame(WindowFrame frame, Func<float, float, Rectangle> getBounds)
     {
         if (frame == null)
             throw new ArgumentNullException(nameof(frame));
+        if (getBounds == null)
+            throw new ArgumentNullException(nameof(getBounds));
         
         if (_frames.Contains(frame))
         {
@@ -206,7 +216,7 @@ public sealed class Window : IDisposable
         }
         
         _frames.Add(frame);
-        frame.Attach(this, frame.GetBounds);
+        frame.Attach(this, getBounds);
     }
     
     /// <summary>

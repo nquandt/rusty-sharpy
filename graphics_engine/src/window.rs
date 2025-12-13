@@ -112,7 +112,12 @@ impl ApplicationHandler for WindowApplicationHandler {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _window_id: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => {
+                // Set the close flag so C# side can detect it
+                log::info!("Window close requested - setting should_close flag");
                 self.should_close.store(true, Ordering::Relaxed);
+                // Exit the event loop - this will close the window
+                // The C# side will detect should_close via window_poll_events() and clean up
+                log::info!("Exiting event loop");
                 event_loop.exit();
             }
             WindowEvent::Resized(new_size) => {
@@ -356,6 +361,7 @@ pub(crate) fn window_destroy(handle: WindowHandle) -> i32 {
 /// Returns true (1) if window should continue, false (0) if window should close.
 pub(crate) fn window_poll_events(handle: WindowHandle) -> bool {
     if handle.value == 0 {
+        log::debug!("window_poll_events: Invalid handle (0), returning false");
         return false;
     }
 
@@ -365,11 +371,18 @@ pub(crate) fn window_poll_events(handle: WindowHandle) -> bool {
     if let Some(reg_inner) = reg.as_ref() {
         if let Some(entry) = reg_inner.windows.get(&handle.value) {
             // Check if window should close (set by event loop thread)
-            !entry.should_close.load(Ordering::Relaxed)
+            let should_close = entry.should_close.load(Ordering::Relaxed);
+            let should_continue = !should_close;
+            if should_close {
+                log::info!("window_poll_events: Window {} should close (should_close={})", handle.value, should_close);
+            }
+            should_continue
         } else {
+            log::warn!("window_poll_events: Window {} not found in registry, returning false", handle.value);
             false
         }
     } else {
+        log::warn!("window_poll_events: Registry not initialized, returning false");
         false
     }
 }

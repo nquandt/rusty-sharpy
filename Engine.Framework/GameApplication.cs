@@ -44,6 +44,23 @@ public class GameApplication : IDisposable
     protected GameState State => _state;
     
     /// <summary>
+    /// Creates a new builder for fluent application creation.
+    /// </summary>
+    /// <returns>A builder instance for configuring and running the application</returns>
+    /// <example>
+    /// <code>
+    /// var app = GameApplication.Create();
+    /// app.AddWindow("My Game", 1200, 800)
+    ///     .AddFrame(new MyGameFrame(), WindowFrameBounds.FullWindow());
+    /// app.Run();
+    /// </code>
+    /// </example>
+    public static Builder Create()
+    {
+        return Builder.Create();
+    }
+    
+    /// <summary>
     /// Initializes a new instance of GameApplication with the specified windows.
     /// Windows should be created in Program.cs before creating the GameApplication.
     /// </summary>
@@ -263,25 +280,30 @@ public class GameApplication : IDisposable
             // Phase 2: Poll Platform Events → Queue InputEvents (only if we have windows)
             if (_windows.Count > 0)
             {
-                var anyWindowOpen = false;
+                var windowsToDestroy = new List<Window>();
+                
                 foreach (var window in _windows.ToArray())
                 {
-                    if (window.PollEvents())
+                    if (!window.PollEvents())
                     {
-                        anyWindowOpen = true;
-                    }
-                    else
-                    {
-                        // Window wants to close
-                        DestroyWindow(window);
+                        // Window wants to close - mark for destruction
+                        windowsToDestroy.Add(window);
                     }
                 }
                 
-                if (!anyWindowOpen && !IsHeadless())
+                // Destroy windows that want to close
+                foreach (var window in windowsToDestroy)
                 {
-                    _running = false;
-                    break;
+                    DestroyWindow(window);
                 }
+            }
+            
+            // Exit immediately if no windows remain (unless headless mode)
+            // The while loop condition will also check this, but we break early to avoid unnecessary work
+            if (_windows.Count == 0 && !IsHeadless())
+            {
+                _running = false;
+                break; // Exit the while loop immediately
             }
             
             // Phase 3: Process Deferred Events → Update InputManager state (only if we have windows)
@@ -367,7 +389,11 @@ public class GameApplication : IDisposable
             }
         }
         
+        Console.WriteLine("[GameApplication] Exiting main loop, calling Shutdown()");
+        System.Diagnostics.Debug.WriteLine("[GameApplication] Exiting main loop, calling Shutdown()");
         Shutdown();
+        Console.WriteLine("[GameApplication] Shutdown() completed, Run() method ending");
+        System.Diagnostics.Debug.WriteLine("[GameApplication] Shutdown() completed, Run() method ending");
     }
     
     /// <summary>
@@ -458,6 +484,7 @@ public class GameApplication : IDisposable
     
     private void Shutdown()
     {
+        System.Diagnostics.Debug.WriteLine($"[GameApplication] Shutdown() called, windows remaining: {_windows.Count}");
         OnShutdown();
         
         // Dispose all tracked input subscriptions automatically
@@ -466,10 +493,12 @@ public class GameApplication : IDisposable
         
         foreach (var window in _windows.ToArray())
         {
+            System.Diagnostics.Debug.WriteLine($"[GameApplication] Disposing window {window.Id} in Shutdown()");
             window.Dispose();
         }
         
         _windows.Clear();
+        System.Diagnostics.Debug.WriteLine("[GameApplication] Shutdown() completed, all windows disposed");
     }
     
     private double CalculateDeltaTime()
@@ -515,6 +544,217 @@ public class GameApplication : IDisposable
         }
         _disposed = true;
         GC.SuppressFinalize(this);
+    }
+    
+    // ========================================================================
+    // FLUENT API BUILDER
+    // ========================================================================
+    
+    /// <summary>
+    /// Builder for creating and configuring a GameApplication with a fluent API.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// var app = GameApplication.Create();
+    /// app.AddWindow("My Game", 1200, 800)
+    ///     .AddFrame(new MyGameFrame(), WindowFrameBounds.FullWindow());
+    /// app.Run();
+    /// </code>
+    /// </example>
+    public sealed class Builder
+    {
+        private readonly List<Window> _windows = new();
+        
+        internal Builder() { }
+        
+        /// <summary>
+        /// Creates a new builder instance for fluent application creation.
+        /// </summary>
+        public static Builder Create()
+        {
+            return new Builder();
+        }
+        
+        /// <summary>
+        /// Adds a window to the application and returns a window builder for configuring frames.
+        /// </summary>
+        /// <param name="title">Window title</param>
+        /// <param name="width">Window width in pixels</param>
+        /// <param name="height">Window height in pixels</param>
+        /// <param name="resizable">Whether the window can be resized (default: true)</param>
+        /// <param name="vsync">Whether to enable VSync (default: true)</param>
+        /// <returns>A window builder for adding frames to this window</returns>
+        public WindowBuilder AddWindow(string title, int width, int height, bool resizable = true, bool vsync = true)
+        {
+            var window = new Window(title, width, height, resizable, vsync);
+            _windows.Add(window);
+            return new WindowBuilder(this, window);
+        }
+        
+        /// <summary>
+        /// Creates the GameApplication with all configured windows and frames, then runs it.
+        /// The application will run until Exit() is called or all windows are closed.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown if no windows have been added</exception>
+        public void Run()
+        {
+            if (_windows.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "Cannot run application: at least one window is required. Call AddWindow() first.");
+            }
+            
+            using var app = new GameApplication(_windows.ToArray());
+            app.Run();
+        }
+        
+        /// <summary>
+        /// Creates the GameApplication with all configured windows and frames.
+        /// Use this if you need to customize the application before running.
+        /// </summary>
+        /// <returns>The created GameApplication instance</returns>
+        /// <exception cref="InvalidOperationException">Thrown if no windows have been added</exception>
+        public GameApplication Build()
+        {
+            if (_windows.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "Cannot build application: at least one window is required. Call AddWindow() first.");
+            }
+            
+            return new GameApplication(_windows.ToArray());
+        }
+    }
+    
+    /// <summary>
+    /// Builder for configuring a single window with frames.
+    /// Returned by Builder.AddWindow() to allow adding frames to that specific window.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// // Generic version (frame must have parameterless constructor):
+    /// app.AddWindow("Game", 1200, 800)
+    ///     .AddFrame&lt;GameFrame&gt;(WindowDefaultBounds.FullWindow);
+    /// 
+    /// // Instance version (for frames that need constructor parameters):
+    /// app.AddWindow("Game", 1200, 800)
+    ///     .AddFrame(new GameFrame("custom-id"), WindowDefaultBounds.FullWindow);
+    /// 
+    /// // Using function for custom bounds:
+    /// app.AddWindow("Game", 1200, 800)
+    ///     .AddFrame&lt;GameFrame&gt;(WindowFrameBounds.Centered(800, 600));
+    /// </code>
+    /// </example>
+    public sealed class WindowBuilder
+    {
+        private readonly Builder _appBuilder;
+        private readonly Window _window;
+        
+        internal WindowBuilder(Builder appBuilder, Window window)
+        {
+            _appBuilder = appBuilder;
+            _window = window;
+        }
+        
+        /// <summary>
+        /// Adds a frame to this window using a default bounds pattern.
+        /// The frame type must have a parameterless constructor.
+        /// Returns the window builder for method chaining to add more frames.
+        /// </summary>
+        /// <typeparam name="T">The frame type to instantiate and add</typeparam>
+        /// <param name="bounds">Default bounds pattern to use</param>
+        /// <returns>The window builder instance for method chaining</returns>
+        public WindowBuilder AddFrame<T>(WindowDefaultBounds bounds) where T : WindowFrame, new()
+        {
+            var frame = new T();
+            var getBounds = GetBoundsFromEnum(bounds);
+            _window.AddFrame(frame, getBounds);
+            return this;
+        }
+        
+        /// <summary>
+        /// Adds a frame to this window with a custom bounds function.
+        /// The frame type must have a parameterless constructor.
+        /// Returns the window builder for method chaining to add more frames.
+        /// </summary>
+        /// <typeparam name="T">The frame type to instantiate and add</typeparam>
+        /// <param name="getBounds">Function that calculates the frame's bounds based on window dimensions</param>
+        /// <returns>The window builder instance for method chaining</returns>
+        public WindowBuilder AddFrame<T>(Func<float, float, Rectangle> getBounds) where T : WindowFrame, new()
+        {
+            var frame = new T();
+            _window.AddFrame(frame, getBounds);
+            return this;
+        }
+        
+        /// <summary>
+        /// Adds a frame to this window using a default bounds pattern.
+        /// Returns the window builder for method chaining to add more frames.
+        /// </summary>
+        /// <param name="frame">The frame to add</param>
+        /// <param name="bounds">Default bounds pattern to use</param>
+        /// <returns>The window builder instance for method chaining</returns>
+        public WindowBuilder AddFrame(WindowFrame frame, WindowDefaultBounds bounds)
+        {
+            var getBounds = GetBoundsFromEnum(bounds);
+            _window.AddFrame(frame, getBounds);
+            return this;
+        }
+        
+        /// <summary>
+        /// Adds a frame to this window with a custom bounds function.
+        /// Returns the window builder for method chaining to add more frames.
+        /// </summary>
+        /// <param name="frame">The frame to add</param>
+        /// <param name="getBounds">Function that calculates the frame's bounds based on window dimensions</param>
+        /// <returns>The window builder instance for method chaining</returns>
+        public WindowBuilder AddFrame(WindowFrame frame, Func<float, float, Rectangle> getBounds)
+        {
+            _window.AddFrame(frame, getBounds);
+            return this;
+        }
+        
+        /// <summary>
+        /// Maps a WindowDefaultBounds enum value to its corresponding bounds function.
+        /// </summary>
+        private static Func<float, float, Rectangle> GetBoundsFromEnum(WindowDefaultBounds bounds)
+        {
+            return bounds switch
+            {
+                WindowDefaultBounds.FullWindow => WindowFrameBounds.FullWindow(),
+                _ => throw new ArgumentException($"Unknown bounds pattern: {bounds}", nameof(bounds))
+            };
+        }
+        
+        /// <summary>
+        /// Returns to the application builder to add more windows or run the application.
+        /// </summary>
+        /// <returns>The application builder instance</returns>
+        public Builder Then()
+        {
+            return _appBuilder;
+        }
+        
+        /// <summary>
+        /// Creates the GameApplication with all configured windows and frames, then runs it.
+        /// The application will run until Exit() is called or all windows are closed.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown if no windows have been added</exception>
+        public void Run()
+        {
+            _appBuilder.Run();
+        }
+        
+        /// <summary>
+        /// Creates the GameApplication with all configured windows and frames.
+        /// Use this if you need to customize the application before running.
+        /// </summary>
+        /// <returns>The created GameApplication instance</returns>
+        /// <exception cref="InvalidOperationException">Thrown if no windows have been added</exception>
+        public GameApplication Build()
+        {
+            return _appBuilder.Build();
+        }
     }
 }
 

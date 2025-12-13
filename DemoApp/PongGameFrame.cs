@@ -51,14 +51,11 @@ class PongGameFrame : WindowFrame
     
     public PongGameFrame() : base("pong-game")
     {
-        // Set bounds to full window
-        GetBounds = WindowFrameBounds.FullWindow();
+        // Bounds are set when adding the frame to a window in Program.cs
     }
     
     protected override void OnAttach()
     {
-        base.OnAttach();
-        
         // Subscribe to input events - frames own their subscriptions
         // Subscriptions are automatically disposed when frame is detached
         
@@ -67,19 +64,19 @@ class PongGameFrame : WindowFrame
         InputEvents.Subscribe(InputEventNames.OnKeyPressed, Key.Escape, ResetGame);
         
         // Continuous movement events (fire every frame with deltaTime)
-        InputEvents.Subscribe(InputEventNames.OnKeyDown, Key.W, (dt) => MoveLeftPaddleUp(dt));
-        InputEvents.Subscribe(InputEventNames.OnKeyDown, Key.S, (dt) => MoveLeftPaddleDown(dt));
-        InputEvents.Subscribe(InputEventNames.OnKeyDown, Key.Up, (dt) => MoveRightPaddleUp(dt));
-        InputEvents.Subscribe(InputEventNames.OnKeyDown, Key.Down, (dt) => MoveRightPaddleDown(dt));
+        InputEvents.Subscribe(InputEventNames.OnKeyDown, Key.W, MoveLeftPaddleUp);
+        InputEvents.Subscribe(InputEventNames.OnKeyDown, Key.S, MoveLeftPaddleDown);
+        InputEvents.Subscribe(InputEventNames.OnKeyDown, Key.Up, MoveRightPaddleUp);
+        InputEvents.Subscribe(InputEventNames.OnKeyDown, Key.Down, MoveRightPaddleDown);
         
         ResetGame();
     }
     
     public void ResetGame()
     {
-        // Use frame bounds, not window dimensions - frame might not fill entire window
-        var frameWidth = Bounds.Width;
-        var frameHeight = Bounds.Height;
+        // Use frame-local coordinates (Width/Height properties)
+        var frameWidth = Width;
+        var frameHeight = Height;
         
         // Reset paddles - LEFT paddle on LEFT side, RIGHT paddle on RIGHT side
         _leftPaddlePos = new Vector2(PADDLE_MARGIN, frameHeight / 2 - PADDLE_HEIGHT / 2);
@@ -168,17 +165,15 @@ class PongGameFrame : WindowFrame
         }
         
         // Clamp paddles to frame bounds (movement is handled by subscriptions with deltaTime)
-        // Use frame bounds, not window dimensions - coordinates are frame-local
-        var frameHeight = Bounds.Height;
+        var frameHeight = Height;
         _leftPaddlePos.Y = Math.Clamp(_leftPaddlePos.Y, 0, frameHeight - PADDLE_HEIGHT);
         _rightPaddlePos.Y = Math.Clamp(_rightPaddlePos.Y, 0, frameHeight - PADDLE_HEIGHT);
         
         // Update ball if game is started and not paused
         if (_gameState.IsStarted && !_gameState.IsPaused && _gameState.Countdown <= 0)
         {
-            // Use frame bounds, not window dimensions - coordinates are frame-local
-            var frameWidth = Bounds.Width;
-            var frameHeight2 = Bounds.Height;
+            var frameWidth = Width;
+            var frameHeight2 = Height;
             
             // Gradually increase ball speed over time (every 5 seconds, increase by 5%)
             var speedMultiplier = 1.0f + (_gameState.GameTime / 5.0f) * 0.05f;
@@ -265,9 +260,8 @@ class PongGameFrame : WindowFrame
     
     private void ResetBall()
     {
-        // Use frame bounds, not window dimensions - coordinates are frame-local
-        var frameWidth = Bounds.Width;
-        var frameHeight = Bounds.Height;
+        var frameWidth = Width;
+        var frameHeight = Height;
         
         _ballPos = new Vector2(frameWidth / 2 - BALL_SIZE / 2, frameHeight / 2 - BALL_SIZE / 2);
         
@@ -289,18 +283,17 @@ class PongGameFrame : WindowFrame
     
     protected override void OnRender(Renderer renderer)
     {
-        // Use frame bounds, not window dimensions - coordinates are frame-local
-        var frameWidth = Bounds.Width;
-        var frameHeight = Bounds.Height;
+        var frameWidth = Width;
+        var frameHeight = Height;
         
-        // Clear with dark background - use byte values (0-255)
-        renderer.Clear(new Color(10, 10, 20, 255));
+        // Clear with dark background - using Color.FromRgb helper
+        renderer.Clear(Color.FromRgb(10, 10, 20));
         
         // Draw center line
         for (int i = 0; i < 40; i++)
         {
             var y = i * 20.0f + 10.0f;
-            renderer.DrawRectangle(frameWidth / 2 - 2, y, 4, 10, new Color(100, 100, 100));
+            renderer.DrawRectangle(frameWidth / 2 - 2, y, 4, 10, Color.FromRgb(100, 100, 100));
         }
         
         // Draw paddles
@@ -345,9 +338,9 @@ class PongGameFrame : WindowFrame
         renderer.DrawText(10, 50, 16, "Make sure window has focus!", Color.Yellow);
         
         // Draw FPS counter (calculate from deltaTime)
-        if (Window != null && Window.Input.DeltaTime > 0.0f)
+        if (DeltaTime > 0.0f)
         {
-            var fps = 1.0f / Window.Input.DeltaTime;
+            var fps = 1.0f / DeltaTime;
             renderer.DrawText(10, frameHeight - 30, 18, $"FPS: {fps:F1}", Color.LightGray);
         }
     }

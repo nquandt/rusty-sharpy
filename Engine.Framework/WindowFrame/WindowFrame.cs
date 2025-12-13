@@ -95,31 +95,52 @@ public abstract class WindowFrame
     
     /// <summary>
     /// Gets the window this frame is attached to, or null if not attached.
+    /// 
+    /// ⚠️ ANTI-PATTERN WARNING: Do NOT use Window.Width or Window.Height from within a frame.
+    /// Frames operate in their own local coordinate system. Always use:
+    /// - Width / Height properties (frame-local dimensions)
+    /// - Size property (frame-local size as Vector2)
+    /// - Bounds property (frame-local rectangle)
+    /// - DeltaTime property (frame timing)
+    /// 
+    /// Window is only exposed for advanced edge cases (e.g., accessing Input.DeltaTime,
+    /// which is now available via the DeltaTime property). If you find yourself needing
+    /// Window.Width/Height, you're likely making a coordinate system mistake.
     /// </summary>
     public Window? Window => _window;
     
     /// <summary>
-    /// Gets the input event bus for subscribing to input events.
+    /// Gets the width of this frame in frame-local coordinates.
+    /// This is the same as Bounds.Width but more convenient.
+    /// </summary>
+    public float Width => _bounds.Width;
+    
+    /// <summary>
+    /// Gets the height of this frame in frame-local coordinates.
+    /// This is the same as Bounds.Height but more convenient.
+    /// </summary>
+    public float Height => _bounds.Height;
+    
+    /// <summary>
+    /// Gets the size of this frame as a Vector2 (Width, Height) in frame-local coordinates.
+    /// </summary>
+    public Vector2 Size => new Vector2(_bounds.Width, _bounds.Height);
+    
+    /// <summary>
+    /// Gets the current frame's delta time (time since last frame in seconds).
     /// Only available when the frame is attached to a window.
-    /// Use this in OnAttach() to subscribe to input events.
-    /// Subscriptions are automatically disposed when the frame is detached.
     /// </summary>
     /// <exception cref="InvalidOperationException">Thrown if frame is not attached to a window</exception>
-    public FrameInputEventBus InputEvents
+    public float DeltaTime
     {
         get
         {
             if (_window == null)
-                throw new InvalidOperationException("Cannot access InputEvents when frame is not attached to a window. Use in OnAttach() or later.");
-            
-            if (_inputEvents == null)
-            {
-                _inputEvents = new FrameInputEventBus(_window.Input.Events);
-            }
-            
-            return _inputEvents;
+                throw new InvalidOperationException("Cannot access DeltaTime when frame is not attached to a window.");
+            return _window.Input.DeltaTime;
         }
     }
+    
     
     /// <summary>
     /// Gets the current bounds of this frame in window coordinates.
@@ -192,6 +213,8 @@ public abstract class WindowFrame
     /// Called when this frame is attached to a window.
     /// Window property is now set, and bounds have been calculated.
     /// Override to load resources and initialize state.
+    /// 
+    /// Note: You do not need to call base.OnAttach() - the base implementation is empty.
     /// </summary>
     protected virtual void OnAttach() { }
     
@@ -212,6 +235,9 @@ public abstract class WindowFrame
     /// <summary>
     /// Called every frame if Enabled=true.
     /// Override to implement frame logic and state updates.
+    /// 
+    /// Use Width, Height, or Size properties for frame dimensions.
+    /// All coordinates and sizes should be frame-local, not window coordinates.
     /// </summary>
     /// <param name="deltaTime">Time since last frame in seconds</param>
     protected virtual void OnUpdate(float deltaTime) { }
@@ -219,7 +245,9 @@ public abstract class WindowFrame
     /// <summary>
     /// Called every frame if Visible=true.
     /// Override to implement rendering.
-    /// All coordinates are relative to this frame's local coordinate system.
+    /// 
+    /// IMPORTANT: All coordinates are frame-local. Use Width, Height, or Size properties
+    /// to get frame dimensions. Never use Window.Width/Height - frames don't need window coordinates.
     /// (0, 0) is the top-left corner of the frame.
     /// </summary>
     /// <param name="renderer">The renderer for drawing commands</param>
@@ -253,7 +281,10 @@ public abstract class WindowFrame
     /// Called when an input event occurs within this frame's bounds.
     /// Override to handle input events.
     /// 
-    /// Note: Mouse event coordinates are in window space. Use WindowToLocal() to convert to frame-local coordinates.
+    /// WARNING: Mouse event coordinates are currently in window space (this is a known limitation).
+    /// Use WindowToLocal() to convert to frame-local coordinates if handling mouse events.
+    /// Prefer using InputEvents subscriptions instead, which don't require coordinate conversion.
+    /// 
     /// Keyboard events don't have position and are routed to all enabled frames until one consumes.
     /// </summary>
     /// <param name="evt">The input event (mouse coordinates are in window space, not local)</param>
