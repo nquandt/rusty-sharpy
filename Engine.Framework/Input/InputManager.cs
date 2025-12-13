@@ -20,11 +20,18 @@ public class InputManager
     private Action<InputEvent>? _onInputCallback;
     private InputEventBus? _eventBus;
     private readonly HashSet<uint> _keysDownLastFrame = new();
+    private float _currentDeltaTime;
     
     /// <summary>
     /// Gets the current mouse position.
     /// </summary>
     public Vector2 MousePosition { get; private set; }
+    
+    /// <summary>
+    /// Gets the current frame's delta time.
+    /// Set by GameApplication before DistributeEvents().
+    /// </summary>
+    public float DeltaTime => _currentDeltaTime;
     
     /// <summary>
     /// Gets the collection of keys currently held down.
@@ -110,6 +117,15 @@ public class InputManager
     }
     
     /// <summary>
+    /// Sets the current frame's delta time.
+    /// Called by GameApplication before DistributeEvents().
+    /// </summary>
+    internal void SetDeltaTime(float deltaTime)
+    {
+        _currentDeltaTime = deltaTime;
+    }
+    
+    /// <summary>
     /// Distributes queued events to registered listeners and callback.
     /// Should be called after ProcessEvents().
     /// </summary>
@@ -127,8 +143,8 @@ public class InputManager
             }
         }
         
-        // Process event bus subscriptions
-        _eventBus?.ProcessEvents();
+        // Process event bus subscriptions (with deltaTime available)
+        _eventBus?.ProcessEvents(_currentDeltaTime);
         
         // Update last frame's keys for release detection
         _keysDownLastFrame.Clear();

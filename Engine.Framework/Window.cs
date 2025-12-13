@@ -1,10 +1,14 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using Engine.Framework.Native;
 using Engine.Framework.Input;
+using Engine.Framework.Math;
 using WindowHandle = Engine.Framework.Native.WindowHandle;
 using WindowConfig = Engine.Framework.Native.WindowConfig;
 using RenderContext = Engine.Framework.Native.RenderContext;
+using Engine.Framework.Frames;
 
 namespace Engine.Framework;
 
@@ -16,6 +20,7 @@ public sealed class Window : IDisposable
     private readonly WindowHandle _handle;
     private bool _disposed;
     private string _title;
+    private readonly List<WindowFrame> _frames = new();
     
     /// <summary>
     /// Gets the unique identifier for this window.
@@ -23,9 +28,24 @@ public sealed class Window : IDisposable
     public uint Id { get; }
     
     /// <summary>
+    /// Gets the width of the window in pixels.
+    /// </summary>
+    public int Width { get; }
+    
+    /// <summary>
+    /// Gets the height of the window in pixels.
+    /// </summary>
+    public int Height { get; }
+    
+    /// <summary>
     /// Gets the input manager for this window.
     /// </summary>
     public InputManager Input { get; }
+    
+    /// <summary>
+    /// Gets the collection of frames attached to this window.
+    /// </summary>
+    public IReadOnlyList<WindowFrame> Frames => _frames;
     
     /// <summary>
     /// Gets the window handle for native calls.
@@ -52,6 +72,8 @@ public sealed class Window : IDisposable
     public Window(string title, int width, int height, bool resizable = true, bool vsync = true)
     {
         _title = title;
+        Width = width;
+        Height = height;
         
         unsafe
         {
@@ -169,12 +191,79 @@ public sealed class Window : IDisposable
         }
     }
     
+    /// <summary>
+    /// Adds a frame to this window.
+    /// The frame will be attached and OnAttach() will be called.
+    /// </summary>
+    public void AddFrame(WindowFrame frame)
+    {
+        if (frame == null)
+            throw new ArgumentNullException(nameof(frame));
+        
+        if (_frames.Contains(frame))
+        {
+            throw new InvalidOperationException($"Frame '{frame.Id}' is already added to this window");
+        }
+        
+        _frames.Add(frame);
+        frame.Attach(this, frame.GetBounds);
+    }
+    
+    /// <summary>
+    /// Removes a frame from this window.
+    /// The frame will be detached and OnDetach() will be called.
+    /// </summary>
+    public void RemoveFrame(WindowFrame frame)
+    {
+        if (frame == null)
+            return;
+        
+        if (_frames.Remove(frame))
+        {
+            frame.Detach();
+        }
+    }
+    
+    /// <summary>
+    /// Updates all frame bounds when window is resized.
+    /// </summary>
+    internal void UpdateFrameBounds()
+    {
+        foreach (var frame in _frames)
+        {
+            frame.UpdateBounds(Width, Height);
+        }
+    }
+    
+    /// <summary>
+    /// Gets frames sorted by z-order (lowest first for rendering, highest first for input).
+    /// </summary>
+    internal IEnumerable<WindowFrame> GetFramesForRender()
+    {
+        return _frames.OrderBy(f => f.ZOrder);
+    }
+    
+    /// <summary>
+    /// Gets frames sorted by z-order (highest first for input routing).
+    /// </summary>
+    internal IEnumerable<WindowFrame> GetFramesForInput()
+    {
+        return _frames.OrderByDescending(f => f.ZOrder);
+    }
+    
     public void Dispose()
     {
         if (_disposed)
         {
             return;
         }
+        
+        // Detach all frames
+        foreach (var frame in _frames.ToArray())
+        {
+            frame.Detach();
+        }
+        _frames.Clear();
         
         var result = NativeMethods.window_destroy(_handle);
         if (result != NativeMethods.ERROR_SUCCESS)

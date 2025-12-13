@@ -1,14 +1,15 @@
 using Engine.Framework;
+using Engine.Framework.Frames;
 using Engine.Framework.Math;
 using System;
 
 namespace DemoApp;
 
 /// <summary>
-/// Automated Pong game - no inputs needed, paddles follow the ball automatically.
-/// Used to test rendering without worrying about input system.
+/// WindowFrame for the automated Pong game.
+/// Paddles follow the ball automatically - no input needed.
 /// </summary>
-class AutoPongGame : GameApplication
+class AutoPongGameFrame : WindowFrame
 {
     private const float PADDLE_WIDTH = 20.0f;
     private const float PADDLE_HEIGHT = 100.0f;
@@ -16,10 +17,6 @@ class AutoPongGame : GameApplication
     private const float PADDLE_SPEED = 400.0f;
     private const float BALL_SPEED = 350.0f;
     private const float PADDLE_MARGIN = 30.0f;
-    private const float WINDOW_WIDTH = 1200.0f;
-    private const float WINDOW_HEIGHT = 800.0f;
-    
-    private readonly Window _window;
     
     // Game state
     private Vector2 _leftPaddlePos;
@@ -29,32 +26,31 @@ class AutoPongGame : GameApplication
     private int _leftScore;
     private int _rightScore;
     
-    /// <summary>
-    /// Initializes a new automated Pong game with the specified window.
-    /// Window should be created in Program.cs.
-    /// </summary>
-    public AutoPongGame(Window window) : base(window)
+    public AutoPongGameFrame() : base("auto-pong-game")
     {
-        _window = window ?? throw new ArgumentNullException(nameof(window));
+        // Set bounds to full window
+        GetBounds = WindowFrameBounds.FullWindow();
     }
     
-    protected override void OnInitialize(InputEventSubscriptionHelper events)
+    protected override void OnAttach()
     {
-        Console.WriteLine("Initializing Automated Pong game...");
-        Console.WriteLine("Paddles will move automatically to follow the ball.");
-        
-        // Note: This game doesn't use input, so we ignore the events parameter
+        base.OnAttach();
         ResetGame();
     }
     
     private void ResetGame()
     {
+        if (Window == null) return;
+        
+        var windowWidth = Window.Width;
+        var windowHeight = Window.Height;
+        
         // Reset paddles to center vertically
-        _leftPaddlePos = new Vector2(PADDLE_MARGIN, WINDOW_HEIGHT / 2 - PADDLE_HEIGHT / 2);
-        _rightPaddlePos = new Vector2(WINDOW_WIDTH - PADDLE_MARGIN - PADDLE_WIDTH, WINDOW_HEIGHT / 2 - PADDLE_HEIGHT / 2);
+        _leftPaddlePos = new Vector2(PADDLE_MARGIN, windowHeight / 2 - PADDLE_HEIGHT / 2);
+        _rightPaddlePos = new Vector2(windowWidth - PADDLE_MARGIN - PADDLE_WIDTH, windowHeight / 2 - PADDLE_HEIGHT / 2);
         
         // Reset ball to center
-        _ballPos = new Vector2(WINDOW_WIDTH / 2 - BALL_SIZE / 2, WINDOW_HEIGHT / 2 - BALL_SIZE / 2);
+        _ballPos = new Vector2(windowWidth / 2 - BALL_SIZE / 2, windowHeight / 2 - BALL_SIZE / 2);
         
         // Random initial direction
         var random = new Random();
@@ -69,14 +65,19 @@ class AutoPongGame : GameApplication
     
     protected override void OnUpdate(float deltaTime)
     {
+        if (Window == null) return;
+        
+        var windowWidth = Window.Width;
+        var windowHeight = Window.Height;
+        
         // Update ball position
         _ballPos += _ballVelocity * deltaTime;
         
         // Ball collision with top/bottom walls
-        if (_ballPos.Y <= 0 || _ballPos.Y >= WINDOW_HEIGHT - BALL_SIZE)
+        if (_ballPos.Y <= 0 || _ballPos.Y >= windowHeight - BALL_SIZE)
         {
             _ballVelocity.Y = -_ballVelocity.Y;
-            _ballPos.Y = Math.Clamp(_ballPos.Y, 0, WINDOW_HEIGHT - BALL_SIZE);
+            _ballPos.Y = Math.Clamp(_ballPos.Y, 0, windowHeight - BALL_SIZE);
         }
         
         // Automated paddle movement - follow the ball
@@ -108,8 +109,8 @@ class AutoPongGame : GameApplication
         }
         
         // Clamp paddles to screen
-        _leftPaddlePos.Y = Math.Clamp(_leftPaddlePos.Y, 0, WINDOW_HEIGHT - PADDLE_HEIGHT);
-        _rightPaddlePos.Y = Math.Clamp(_rightPaddlePos.Y, 0, WINDOW_HEIGHT - PADDLE_HEIGHT);
+        _leftPaddlePos.Y = Math.Clamp(_leftPaddlePos.Y, 0, windowHeight - PADDLE_HEIGHT);
+        _rightPaddlePos.Y = Math.Clamp(_rightPaddlePos.Y, 0, windowHeight - PADDLE_HEIGHT);
         
         // Ball collision with left paddle
         if (_ballPos.X <= PADDLE_MARGIN + PADDLE_WIDTH &&
@@ -127,8 +128,8 @@ class AutoPongGame : GameApplication
         }
         
         // Ball collision with right paddle
-        if (_ballPos.X + BALL_SIZE >= WINDOW_WIDTH - PADDLE_MARGIN - PADDLE_WIDTH &&
-            _ballPos.X + BALL_SIZE <= WINDOW_WIDTH - PADDLE_MARGIN &&
+        if (_ballPos.X + BALL_SIZE >= windowWidth - PADDLE_MARGIN - PADDLE_WIDTH &&
+            _ballPos.X + BALL_SIZE <= windowWidth - PADDLE_MARGIN &&
             _ballPos.Y + BALL_SIZE >= _rightPaddlePos.Y &&
             _ballPos.Y <= _rightPaddlePos.Y + PADDLE_HEIGHT &&
             _ballVelocity.X > 0)
@@ -138,7 +139,7 @@ class AutoPongGame : GameApplication
             var hitPos = (_ballPos.Y + BALL_SIZE / 2) - (_rightPaddlePos.Y + PADDLE_HEIGHT / 2);
             var normalizedHit = hitPos / (PADDLE_HEIGHT / 2);
             _ballVelocity.Y += normalizedHit * 100.0f;
-            _ballPos.X = WINDOW_WIDTH - PADDLE_MARGIN - PADDLE_WIDTH - BALL_SIZE;
+            _ballPos.X = windowWidth - PADDLE_MARGIN - PADDLE_WIDTH - BALL_SIZE;
         }
         
         // Clamp ball velocity
@@ -154,7 +155,7 @@ class AutoPongGame : GameApplication
             _rightScore++;
             ResetBall();
         }
-        else if (_ballPos.X > WINDOW_WIDTH)
+        else if (_ballPos.X > windowWidth)
         {
             _leftScore++;
             ResetBall();
@@ -163,7 +164,12 @@ class AutoPongGame : GameApplication
     
     private void ResetBall()
     {
-        _ballPos = new Vector2(WINDOW_WIDTH / 2 - BALL_SIZE / 2, WINDOW_HEIGHT / 2 - BALL_SIZE / 2);
+        if (Window == null) return;
+        
+        var windowWidth = Window.Width;
+        var windowHeight = Window.Height;
+        
+        _ballPos = new Vector2(windowWidth / 2 - BALL_SIZE / 2, windowHeight / 2 - BALL_SIZE / 2);
         
         var random = new Random();
         var angle = (float)(random.NextDouble() * Math.PI / 3 - Math.PI / 6);
@@ -175,8 +181,10 @@ class AutoPongGame : GameApplication
         );
     }
     
-    protected override void OnRender(Window window, Renderer renderer)
+    protected override void OnRender(Renderer renderer)
     {
+        if (Window == null) return;
+        
         // Clear with dark background
         renderer.Clear(new Color(10, 10, 20));
         
@@ -193,13 +201,8 @@ class AutoPongGame : GameApplication
         // Draw ball
         renderer.DrawRectangle(_ballPos.X, _ballPos.Y, BALL_SIZE, BALL_SIZE, Color.White);
         
-        // Draw FPS
-        renderer.DrawText(10, 10, 18, $"FPS: {FPS:F1}", Color.LightGray);
-    }
-    
-    protected override void OnShutdown()
-    {
-        Console.WriteLine("Shutting down Auto Pong game...");
+        // Draw FPS (need to get this from somewhere - TODO: add to WindowFrame or pass via renderer)
+        // renderer.DrawText(10, 10, 18, $"FPS: {FPS:F1}", Color.LightGray);
     }
 }
 

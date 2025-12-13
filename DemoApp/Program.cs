@@ -10,14 +10,20 @@ class Program
         static void Main(string[] args)
         {
             // Run Pong game with keyboard input
-            // Windows are created in Program.cs and passed to GameApplication
+            // Create window and frame directly - no need for a custom GameApplication subclass
             var window = new Window("Rusty Sharpy - Pong", 1200, 800, resizable: false, vsync: false);
-            using var app = new PongGame(window);
+            var gameFrame = new PongGameFrame();
+            window.AddFrame(gameFrame);
+            
+            // Create GameApplication with the window and run
+            using var app = new GameApplication(window);
             app.Run();
             
             // Uncomment to run automated Pong (no inputs needed - good for testing rendering):
             // var window = new Window("Rusty Sharpy - Auto Pong", 1200, 800, resizable: false, vsync: true);
-            // using var app = new AutoPongGame(window);
+            // var gameFrame = new AutoPongGameFrame();
+            // window.AddFrame(gameFrame);
+            // using var app = new GameApplication(window);
             // app.Run();
             
             // Uncomment to run animated demo instead:

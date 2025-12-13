@@ -5,14 +5,17 @@ using System.Linq;
 using Engine.Framework.Native;
 using Engine.Framework.Input;
 using Engine.Framework.Core;
+using Engine.Framework.Frames;
+using Engine.Framework.Math;
 
 namespace Engine.Framework;
 
 /// <summary>
 /// Base class for all applications using the graphics engine.
 /// Manages the main game loop and window lifecycle.
+/// Can be used directly for simple applications that only need frames.
 /// </summary>
-public abstract class GameApplication : IDisposable
+public class GameApplication : IDisposable
 {
     private readonly List<Window> _windows = new();
     private bool _disposed;
@@ -53,7 +56,7 @@ public abstract class GameApplication : IDisposable
     /// app.Run();
     /// </code>
     /// </example>
-    protected GameApplication(params Window[] windows)
+    public GameApplication(params Window[] windows)
     {
         if (windows == null || windows.Length == 0)
         {
@@ -200,32 +203,11 @@ public abstract class GameApplication : IDisposable
     protected virtual void OnInitialize(InputEventSubscriptionHelper events) { }
     
     /// <summary>
-    /// Called when input events occur. Override to handle input.
-    /// </summary>
-    /// <param name="window">The window that received the input</param>
-    /// <param name="evt">The input event</param>
-    protected virtual void OnInput(Window window, Input.InputEvent evt) { }
-    
-    /// <summary>
-    /// Called every frame before OnUpdate() to update game state based on input.
+    /// Called every frame before frame updates to update game state based on input.
     /// Override to update state.isPaused, state.isStarted, etc. based on input actions.
     /// </summary>
     /// <param name="state">The current game state (can be modified)</param>
     protected virtual void OnUpdateState(GameState state) { }
-    
-    /// <summary>
-    /// Called every frame. Implement game logic here.
-    /// Use State.IsPaused, State.IsStarted, etc. instead of querying input directly.
-    /// </summary>
-    /// <param name="deltaTime">Time since last frame in seconds</param>
-    protected virtual void OnUpdate(float deltaTime) { }
-    
-    /// <summary>
-    /// Called every frame to render graphics.
-    /// </summary>
-    /// <param name="window">The window being rendered to</param>
-    /// <param name="renderer">The renderer for drawing commands</param>
-    protected virtual void OnRender(Window window, Renderer renderer) { }
     
     /// <summary>
     /// Called once when the application shuts down.
@@ -267,7 +249,9 @@ public abstract class GameApplication : IDisposable
         _frameTimer.Restart();
         _lastFrameTime = 0;
         
-        while (_running && _windows.Count > 0)
+        // Headless mode: run until Exit() is called
+        // Windowed mode: run until Exit() is called OR all windows are closed
+        while (_running && (_windows.Count > 0 || IsHeadless()))
         {
             // ================================================================
             // AAA Game Loop Structure (matching example document)
@@ -276,79 +260,110 @@ public abstract class GameApplication : IDisposable
             // Phase 1: Calculate Delta Time
             var deltaTime = CalculateDeltaTime();
             
-            // Phase 2: Poll Platform Events → Queue InputEvents
-            var anyWindowOpen = false;
-            foreach (var window in _windows.ToArray())
+            // Phase 2: Poll Platform Events → Queue InputEvents (only if we have windows)
+            if (_windows.Count > 0)
             {
-                if (window.PollEvents())
+                var anyWindowOpen = false;
+                foreach (var window in _windows.ToArray())
                 {
-                    anyWindowOpen = true;
+                    if (window.PollEvents())
+                    {
+                        anyWindowOpen = true;
+                    }
+                    else
+                    {
+                        // Window wants to close
+                        DestroyWindow(window);
+                    }
                 }
-                else
-                {
-                    // Window wants to close
-                    DestroyWindow(window);
-                }
-            }
-            
-            if (!anyWindowOpen)
-            {
-                _running = false;
-                break;
-            }
-            
-            // Phase 3: Process Deferred Events → Update InputManager state
-            foreach (var window in _windows.ToArray())
-            {
-                window.Input.ProcessEvents();
-            }
-            
-            // Phase 4: Distribute Input Events → OnInput() / listeners
-            foreach (var window in _windows.ToArray())
-            {
-                // Set up callback to route events to OnInput
-                window.Input.SetInputCallback(evt => OnInput(window, evt));
                 
-                // Distribute events (calls callback and listeners)
-                window.Input.DistributeEvents();
+                if (!anyWindowOpen && !IsHeadless())
+                {
+                    _running = false;
+                    break;
+                }
+            }
+            
+            // Phase 3: Process Deferred Events → Update InputManager state (only if we have windows)
+            if (_windows.Count > 0)
+            {
+                foreach (var window in _windows.ToArray())
+                {
+                    window.Input.ProcessEvents();
+                }
+            }
+            
+            // Phase 4: Distribute Input Events → Route to WindowFrames (only if we have windows)
+            if (_windows.Count > 0)
+            {
+                foreach (var window in _windows.ToArray())
+                {
+                    // Set deltaTime for input subscriptions
+                    window.Input.SetDeltaTime((float)deltaTime);
+                    
+                    // Route events to frames BEFORE distributing to subscriptions
+                    // This allows frames to handle events first, then subscriptions handle remaining events
+                    RouteEventsToFrames(window);
+                    
+                    // Distribute events to input subscriptions (with deltaTime available)
+                    window.Input.DistributeEvents();
+                }
             }
             
             // Phase 4.5: Update Game State → OnUpdateState(state)
-            // Update state based on input before game logic runs
+            // Update state based on input before frame updates
             _state.DeltaTime = (float)deltaTime;
             _state.FrameNumber = _frameCounter++;
             _state.TotalTime += (float)deltaTime;
             OnUpdateState(_state);
             
-            // Phase 5: Update Phase → GameApplication.OnUpdate(deltaTime)
-            // Note: Pause logic is handled by individual games in OnUpdateState()
-            // Games can check their own state.IsPaused in OnUpdate() if needed
-            Update((float)deltaTime);
-            
-            // Phase 6: Render Phase → GameApplication.OnRender(window, renderer)
-            foreach (var window in _windows.ToArray())
+            // Phase 5: Update Phase → Update all enabled frames (only if we have windows)
+            if (_windows.Count > 0)
             {
-                unsafe
+                foreach (var window in _windows.ToArray())
                 {
-                    var renderer = window.BeginFrame();
-                    if (renderer != null)
+                    foreach (var frame in window.GetFramesForRender())
                     {
-                        OnRender(window, renderer);
-                        // Get context before disposing (dispose sets command_count)
-                        var context = renderer.GetContext();
-                        renderer.Dispose(); // Sets command_count in context
-                        if (context != null)
+                        frame.Update((float)deltaTime);
+                    }
+                }
+            }
+            
+            // Phase 6: Render Phase → Render all visible frames (only if we have windows)
+            if (_windows.Count > 0)
+            {
+                foreach (var window in _windows.ToArray())
+                {
+                    unsafe
+                    {
+                        var renderer = window.BeginFrame();
+                        if (renderer != null)
                         {
-                            window.EndFrame(context, renderer);
+                            // Render frames in z-order (lowest first = behind)
+                            foreach (var frame in window.GetFramesForRender())
+                            {
+                                frame.Render(renderer);
+                            }
+                            
+                            // Get context before disposing (dispose sets command_count)
+                            var context = renderer.GetContext();
+                            renderer.Dispose(); // Sets command_count in context
+                            if (context != null)
+                            {
+                                window.EndFrame(context, renderer);
+                            }
                         }
                     }
                 }
             }
             
-            // Phase 7: End Frame → Clear frame-specific state
-            foreach (var window in _windows.ToArray())
+            // Phase 7: End Frame → Clear frame-specific state (only if we have windows)
+            if (_windows.Count > 0)
             {
-                window.Input.EndFrame();
+                foreach (var window in _windows.ToArray())
+                {
+                    window.Input.EndFrame();
+                }
             }
         }
         
@@ -363,6 +378,11 @@ public abstract class GameApplication : IDisposable
         _running = false;
     }
     
+    /// <summary>
+    /// Gets whether this application is running in headless mode (no windows).
+    /// </summary>
+    protected bool IsHeadless() => _windows.Count == 0;
+    
     // ========================================================================
     // PRIVATE IMPLEMENTATION
     // ========================================================================
@@ -372,10 +392,68 @@ public abstract class GameApplication : IDisposable
         _eventsHelper = new InputEventSubscriptionHelper(this);
         OnInitialize(_eventsHelper);
     }
-    
-    private void Update(double deltaTime)
+    /// <summary>
+    /// Routes input events to WindowFrames based on mouse position and z-order.
+    /// Events are routed to frames in z-order (highest first).
+    /// Mouse events are only routed to frames that contain the mouse position.
+    /// Keyboard events are routed to all enabled frames until one consumes it.
+    /// </summary>
+    private void RouteEventsToFrames(Window window)
     {
-        OnUpdate((float)deltaTime);
+        var queuedEvents = window.Input.GetQueuedEvents();
+        if (queuedEvents.Count == 0)
+            return;
+        
+        foreach (var evt in queuedEvents)
+        {
+            var mousePos = GetMousePositionFromEvent(evt);
+            
+            // Route to frames in z-order (highest first)
+            foreach (var frame in window.GetFramesForInput())
+            {
+                if (!frame.Enabled)
+                    continue;
+                
+                // For mouse events, only route to frames that contain the mouse position
+                if (mousePos.HasValue)
+                {
+                    if (!frame.Bounds.Contains(mousePos.Value))
+                        continue;
+                    
+                    // Transform window coordinates to frame-local coordinates
+                    var localPos = frame.WindowToLocal(mousePos.Value);
+                    // TODO: Create a local-coordinate version of the event for the frame
+                    // For now, frames receive window coordinates and must transform themselves
+                }
+                
+                // Route event to frame
+                var result = frame.RouteEvent(evt);
+                if (result == EventResult.Consumed)
+                {
+                    break; // Stop propagation
+                }
+            }
+        }
+    }
+    
+    /// <summary>
+    /// Extracts mouse position from an input event, if applicable.
+    /// </summary>
+    private Vector2? GetMousePositionFromEvent(Input.InputEvent evt)
+    {
+        switch (evt.EventType)
+        {
+            case NativeMethods.EVENT_MOUSE_BUTTON:
+                return new Vector2(evt.MouseButton.X, evt.MouseButton.Y);
+            case NativeMethods.EVENT_MOUSE_MOTION:
+                return new Vector2(evt.MouseMotion.X, evt.MouseMotion.Y);
+            case NativeMethods.EVENT_MOUSE_WHEEL:
+                // Mouse wheel events don't have position in current implementation
+                // Could use InputManager.MousePosition as fallback
+                return null;
+            default:
+                return null;
+        }
     }
     
     private void Shutdown()
@@ -430,7 +508,11 @@ public abstract class GameApplication : IDisposable
             Shutdown();
         }
         
-        NativeMethods.engine_shutdown();
+        // Only shutdown graphics engine if it was initialized (i.e., we had windows)
+        if (_windows.Count > 0)
+        {
+            NativeMethods.engine_shutdown();
+        }
         _disposed = true;
         GC.SuppressFinalize(this);
     }

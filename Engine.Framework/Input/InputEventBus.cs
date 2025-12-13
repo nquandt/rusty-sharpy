@@ -66,6 +66,7 @@ public class InputEventBus
 {
     private readonly InputManager _inputManager;
     private readonly Dictionary<EventKey, List<Action>> _subscribers = new();
+    private readonly Dictionary<EventKey, List<Action<float>>> _subscribersWithDeltaTime = new();
     
     // Pre-warm common event name hashes to avoid any allocations
     // These are computed once at construction time
@@ -114,6 +115,34 @@ public class InputEventBus
     }
     
     /// <summary>
+    /// Subscribes to an input event with a callback that receives deltaTime.
+    /// Use this for continuous movement or time-based actions.
+    /// </summary>
+    /// <param name="eventName">Event name: Use InputEventNames.OnKeyDown, etc.</param>
+    /// <param name="keyCode">Key code to listen for</param>
+    /// <param name="callback">Callback that receives deltaTime (time since last frame in seconds)</param>
+    /// <returns>Subscription token for unsubscribing</returns>
+    public InputSubscription Subscribe(string eventName, uint keyCode, Action<float> callback)
+    {
+        if (string.IsNullOrEmpty(eventName))
+            throw new ArgumentException("Event name cannot be null or empty", nameof(eventName));
+        if (callback == null)
+            throw new ArgumentNullException(nameof(callback));
+        
+        var key = new EventKey(eventName, keyCode);
+        
+        if (!_subscribersWithDeltaTime.TryGetValue(key, out var callbacks))
+        {
+            callbacks = new List<Action<float>>();
+            _subscribersWithDeltaTime[key] = callbacks;
+        }
+        
+        callbacks.Add(callback);
+        
+        return new InputSubscription(this, key, callback);
+    }
+    
+    /// <summary>
     /// Subscribes to an input event with a typed callback.
     /// </summary>
     public InputSubscription Subscribe<T>(string eventName, uint keyCode, Action<T> callback, T context)
@@ -132,6 +161,21 @@ public class InputEventBus
             if (callbacks.Count == 0)
             {
                 _subscribers.Remove(key);
+            }
+        }
+    }
+    
+    /// <summary>
+    /// Unsubscribes from an event (with deltaTime callback).
+    /// </summary>
+    internal void Unsubscribe(EventKey key, Action<float> callback)
+    {
+        if (_subscribersWithDeltaTime.TryGetValue(key, out var callbacks))
+        {
+            callbacks.Remove(callback);
+            if (callbacks.Count == 0)
+            {
+                _subscribersWithDeltaTime.Remove(key);
             }
         }
     }
@@ -180,21 +224,31 @@ public class InputEventBus
     /// - Direct callback invocation (no LINQ, no ToList) ✅
     /// - Pre-warmed event keys for common event names ✅
     /// </summary>
-    internal void ProcessEvents()
+    internal void ProcessEvents(float deltaTime)
     {
         // Process key down events (fires every frame while key is held)
         // Performance: Zero allocations - EventKey is a struct, GetEventKey uses pre-warmed keys
         foreach (var keyCode in _inputManager.KeysDown)
         {
             var key = GetEventKey(InputEventNames.OnKeyDown, keyCode);
+            
+            // Call callbacks without deltaTime
             if (_subscribers.TryGetValue(key, out var callbacks))
             {
-                // Iterate directly - callbacks shouldn't modify subscriptions during iteration
-                // If they do, they should unsubscribe in a deferred way
                 var count = callbacks.Count;
                 for (int i = 0; i < count; i++)
                 {
                     callbacks[i]();
+                }
+            }
+            
+            // Call callbacks with deltaTime
+            if (_subscribersWithDeltaTime.TryGetValue(key, out var callbacksWithDt))
+            {
+                var count = callbacksWithDt.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    callbacksWithDt[i](deltaTime);
                 }
             }
         }
@@ -203,12 +257,22 @@ public class InputEventBus
         foreach (var keyCode in _inputManager.KeysPressed)
         {
             var key = GetEventKey(InputEventNames.OnKeyPressed, keyCode);
+            
             if (_subscribers.TryGetValue(key, out var callbacks))
             {
                 var count = callbacks.Count;
                 for (int i = 0; i < count; i++)
                 {
                     callbacks[i]();
+                }
+            }
+            
+            if (_subscribersWithDeltaTime.TryGetValue(key, out var callbacksWithDt))
+            {
+                var count = callbacksWithDt.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    callbacksWithDt[i](deltaTime);
                 }
             }
         }
@@ -219,12 +283,22 @@ public class InputEventBus
             if (!_inputManager.KeysDown.Contains(keyCode))
             {
                 var key = GetEventKey(InputEventNames.OnKeyReleased, keyCode);
+                
                 if (_subscribers.TryGetValue(key, out var callbacks))
                 {
                     var count = callbacks.Count;
                     for (int i = 0; i < count; i++)
                     {
                         callbacks[i]();
+                    }
+                }
+                
+                if (_subscribersWithDeltaTime.TryGetValue(key, out var callbacksWithDt))
+                {
+                    var count = callbacksWithDt.Count;
+                    for (int i = 0; i < count; i++)
+                    {
+                        callbacksWithDt[i](deltaTime);
                     }
                 }
             }
@@ -240,7 +314,8 @@ public class InputSubscription : IDisposable
 {
     private readonly InputEventBus _bus;
     private readonly EventKey _key;
-    private readonly Action _callback;
+    private readonly Action? _callback;
+    private readonly Action<float>? _callbackWithDeltaTime;
     private bool _disposed;
     
     internal InputSubscription(InputEventBus bus, EventKey key, Action callback)
@@ -248,13 +323,29 @@ public class InputSubscription : IDisposable
         _bus = bus;
         _key = key;
         _callback = callback;
+        _callbackWithDeltaTime = null;
+    }
+    
+    internal InputSubscription(InputEventBus bus, EventKey key, Action<float> callback)
+    {
+        _bus = bus;
+        _key = key;
+        _callback = null;
+        _callbackWithDeltaTime = callback;
     }
     
     public void Dispose()
     {
         if (!_disposed)
         {
-            _bus.Unsubscribe(_key, _callback);
+            if (_callback != null)
+            {
+                _bus.Unsubscribe(_key, _callback);
+            }
+            else if (_callbackWithDeltaTime != null)
+            {
+                _bus.Unsubscribe(_key, _callbackWithDeltaTime);
+            }
             _disposed = true;
         }
     }
