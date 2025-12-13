@@ -22,6 +22,7 @@ public abstract class GameApplication : IDisposable
     private double _lastDeltaTime;
     private readonly GameState _state = new();
     private ulong _frameCounter;
+    private InputEventSubscriptionHelper? _eventsHelper;
     
     /// <summary>
     /// Gets whether the application is currently running.
@@ -39,13 +40,38 @@ public abstract class GameApplication : IDisposable
     /// </summary>
     protected GameState State => _state;
     
-    protected GameApplication()
+    /// <summary>
+    /// Initializes a new instance of GameApplication with the specified windows.
+    /// Windows should be created in Program.cs before creating the GameApplication.
+    /// </summary>
+    /// <param name="windows">The windows to manage. At least one window is required.</param>
+    /// <example>
+    /// <code>
+    /// // In Program.cs:
+    /// var window = new Window("My Game", 800, 600);
+    /// using var app = new MyGame(window);
+    /// app.Run();
+    /// </code>
+    /// </example>
+    protected GameApplication(params Window[] windows)
     {
+        if (windows == null || windows.Length == 0)
+        {
+            throw new ArgumentException("At least one window is required", nameof(windows));
+        }
+        
         var result = NativeMethods.engine_initialize();
         if (result != NativeMethods.ERROR_SUCCESS)
         {
             throw new InvalidOperationException(
                 $"Failed to initialize graphics engine: error code {result}");
+        }
+        
+        foreach (var window in windows)
+        {
+            if (window == null)
+                throw new ArgumentNullException(nameof(windows), "Window cannot be null");
+            _windows.Add(window);
         }
     }
     
@@ -54,10 +80,124 @@ public abstract class GameApplication : IDisposable
     // ========================================================================
     
     /// <summary>
-    /// Called once when the application starts.
-    /// Create windows and load resources here.
+    /// Helper class for subscribing to input events during initialization.
+    /// This is passed to OnInitialize() to guide users to register subscriptions
+    /// only during initialization, not during the game loop.
+    /// 
+    /// Subscriptions are automatically tracked and disposed when the application shuts down.
+    /// Users do not need to manually track or dispose subscriptions.
     /// </summary>
-    protected virtual void OnInitialize() { }
+    public sealed class InputEventSubscriptionHelper : IDisposable
+    {
+        private readonly GameApplication _application;
+        private readonly List<InputSubscription> _subscriptions = new();
+        
+        internal InputEventSubscriptionHelper(GameApplication application)
+        {
+            _application = application;
+        }
+        
+        /// <summary>
+        /// Gets the input event bus for a specific window.
+        /// Use this to subscribe to input events during OnInitialize().
+        /// Subscriptions are automatically tracked and cleaned up on shutdown.
+        /// </summary>
+        /// <param name="window">The window to get events for</param>
+        /// <returns>A tracked event bus wrapper that automatically manages subscriptions</returns>
+        public TrackedInputEventBus ForWindow(Window window)
+        {
+            if (window == null)
+                throw new ArgumentNullException(nameof(window));
+            
+            return new TrackedInputEventBus(window.Input.Events, _subscriptions);
+        }
+        
+        /// <summary>
+        /// Disposes all tracked subscriptions.
+        /// Called automatically by GameApplication on shutdown.
+        /// </summary>
+        public void Dispose()
+        {
+            foreach (var subscription in _subscriptions)
+            {
+                subscription.Dispose();
+            }
+            _subscriptions.Clear();
+        }
+    }
+    
+    /// <summary>
+    /// Wrapper around InputEventBus that automatically tracks subscriptions.
+    /// Subscriptions created through this wrapper are automatically disposed
+    /// when the application shuts down.
+    /// </summary>
+    public sealed class TrackedInputEventBus
+    {
+        private readonly InputEventBus _eventBus;
+        private readonly List<InputSubscription> _subscriptions;
+        
+        internal TrackedInputEventBus(InputEventBus eventBus, List<InputSubscription> subscriptions)
+        {
+            _eventBus = eventBus;
+            _subscriptions = subscriptions;
+        }
+        
+        /// <summary>
+        /// Subscribes to an input event.
+        /// The subscription is automatically tracked and will be disposed on application shutdown.
+        /// You do not need to store or manually dispose the subscription.
+        /// </summary>
+        /// <param name="eventName">Event name: Use InputEventNames.OnKeyDown, InputEventNames.OnKeyPressed, etc.</param>
+        /// <param name="keyCode">Key code to listen for (use Key.W, Key.Space, etc.)</param>
+        /// <param name="callback">Callback to invoke when event occurs</param>
+        /// <returns>Subscription token (automatically tracked - no need to store)</returns>
+        public InputSubscription Subscribe(string eventName, uint keyCode, Action callback)
+        {
+            var subscription = _eventBus.Subscribe(eventName, keyCode, callback);
+            _subscriptions.Add(subscription);
+            return subscription;
+        }
+        
+        /// <summary>
+        /// Subscribes to an input event with a typed callback.
+        /// The subscription is automatically tracked and will be disposed on application shutdown.
+        /// </summary>
+        public InputSubscription Subscribe<T>(string eventName, uint keyCode, Action<T> callback, T context)
+        {
+            var subscription = _eventBus.Subscribe(eventName, keyCode, callback, context);
+            _subscriptions.Add(subscription);
+            return subscription;
+        }
+    }
+    
+    /// <summary>
+    /// Called once when the application starts.
+    /// Windows are already created and available via the Windows property.
+    /// Subscribe to input events using the provided events helper.
+    /// </summary>
+    /// <param name="events">Helper for subscribing to input events. Use events.ForWindow(window) to get the event bus for a window.</param>
+    /// <example>
+    /// <code>
+    /// // In Program.cs:
+    /// var window = new Window("My Game", 800, 600);
+    /// using var app = new MyGame(window);
+    /// app.Run();
+    /// 
+    /// // In MyGame.OnInitialize():
+    /// protected override void OnInitialize(InputEventSubscriptionHelper events)
+    /// {
+    ///     // Windows are already available via Windows property
+    ///     var mainWindow = Windows[0];
+    ///     
+    ///     // Subscribe to events using the helper - makes it clear this is initialization-only
+    ///     var windowEvents = events.ForWindow(mainWindow);
+    ///     windowEvents.Subscribe(InputEventNames.OnKeyPressed, Key.Space, () => {
+    ///         // Handle input
+    ///     });
+    /// }
+    /// </code>
+    /// </example>
+    protected virtual void OnInitialize(InputEventSubscriptionHelper events) { }
     
     /// <summary>
     /// Called when input events occur. Override to handle input.
@@ -98,24 +238,10 @@ public abstract class GameApplication : IDisposable
     // ========================================================================
     
     /// <summary>
-    /// Creates a new window with the specified configuration.
+    /// Removes a window from the application and disposes it.
+    /// Called automatically when a window requests to close.
     /// </summary>
-    protected Window CreateWindow(
-        string title,
-        int width,
-        int height,
-        bool resizable = true,
-        bool vsync = true)
-    {
-        var window = new Window(title, width, height, resizable, vsync);
-        _windows.Add(window);
-        return window;
-    }
-    
-    /// <summary>
-    /// Destroys a window and removes it from the application.
-    /// </summary>
-    protected void DestroyWindow(Window window)
+    private void DestroyWindow(Window window)
     {
         _windows.Remove(window);
         window.Dispose();
@@ -243,7 +369,8 @@ public abstract class GameApplication : IDisposable
     
     private void Initialize()
     {
-        OnInitialize();
+        _eventsHelper = new InputEventSubscriptionHelper(this);
+        OnInitialize(_eventsHelper);
     }
     
     private void Update(double deltaTime)
@@ -254,6 +381,10 @@ public abstract class GameApplication : IDisposable
     private void Shutdown()
     {
         OnShutdown();
+        
+        // Dispose all tracked input subscriptions automatically
+        _eventsHelper?.Dispose();
+        _eventsHelper = null;
         
         foreach (var window in _windows.ToArray())
         {

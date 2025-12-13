@@ -19,8 +19,7 @@ class PongGame : GameApplication
     private const float BALL_SPEED = 350.0f;
     private const float PADDLE_MARGIN = 30.0f;
     
-    private Window? _window;
-    private List<InputSubscription> _inputSubscriptions = new();
+    private readonly Window _window;
     
     // Game-specific state (extends base GameState)
     private class PongGameState : GameState
@@ -51,26 +50,33 @@ class PongGame : GameApplication
     private int _rightScore;
     private int _totalHits; // Track paddle hits for speed increase
     
-    protected override void OnInitialize()
+    /// <summary>
+    /// Initializes a new Pong game with the specified window.
+    /// Window should be created in Program.cs.
+    /// </summary>
+    public PongGame(Window window) : base(window)
+    {
+        _window = window ?? throw new ArgumentNullException(nameof(window));
+    }
+    
+    protected override void OnInitialize(InputEventSubscriptionHelper events)
     {
 #if DEBUG
         Console.WriteLine("Initializing Pong game...");
         Console.WriteLine("NOTE: Make sure the game window has focus for keyboard input to work!");
         Console.WriteLine("Click on the window if keyboard input doesn't respond.");
-#endif
-        
-        _window = CreateWindow("Rusty Sharpy - Pong", 1200, 800, resizable: false, vsync: false);
-#if DEBUG
         Console.WriteLine($"Window created with ID: {_window.Id}");
 #endif
         
         // Subscribe to input events - ALL input handled via subscriptions
         // This is the reactive pattern: subscribe to events, mutate state/entities in callbacks
-        var events = _window.Input.Events;
+        // Using events.ForWindow() makes it clear this is initialization-only
+        var windowEvents = events.ForWindow(_window);
         
         // Discrete events (onKeyPressed) - fire once when key is pressed
         // Use InputEventNames constants to prevent typos and ensure zero allocations
-        _inputSubscriptions.Add(events.Subscribe(InputEventNames.OnKeyPressed, Key.Space, () =>
+        // Subscriptions are automatically tracked and disposed on shutdown - no need to store them!
+        windowEvents.Subscribe(InputEventNames.OnKeyPressed, Key.Space, () =>
         {
             // Mutate state directly in callback
             if (!_gameState.IsStarted)
@@ -82,39 +88,40 @@ class PongGame : GameApplication
             {
                 _gameState.IsPaused = !_gameState.IsPaused;
             }
-        }));
+        });
         
-        _inputSubscriptions.Add(events.Subscribe(InputEventNames.OnKeyPressed, Key.Escape, () =>
+        windowEvents.Subscribe(InputEventNames.OnKeyPressed, Key.Escape, () =>
         {
             ResetGame();
-        }));
+        });
         
         // Continuous events (onKeyDown) - fire every frame while key is held
         // Movement keys use subscriptions too - cleaner and more consistent!
         // Zero allocations per frame - EventKey struct is reused efficiently
-        _inputSubscriptions.Add(events.Subscribe(InputEventNames.OnKeyDown, Key.W, () =>
+        // Subscriptions are automatically tracked - no manual cleanup needed!
+        windowEvents.Subscribe(InputEventNames.OnKeyDown, Key.W, () =>
         {
             if (!_gameState.IsPaused)
                 _leftPaddlePos.Y -= PADDLE_SPEED * State.DeltaTime;
-        }));
+        });
         
-        _inputSubscriptions.Add(events.Subscribe(InputEventNames.OnKeyDown, Key.S, () =>
+        windowEvents.Subscribe(InputEventNames.OnKeyDown, Key.S, () =>
         {
             if (!_gameState.IsPaused)
                 _leftPaddlePos.Y += PADDLE_SPEED * State.DeltaTime;
-        }));
+        });
         
-        _inputSubscriptions.Add(events.Subscribe(InputEventNames.OnKeyDown, Key.Up, () =>
+        windowEvents.Subscribe(InputEventNames.OnKeyDown, Key.Up, () =>
         {
             if (!_gameState.IsPaused)
                 _rightPaddlePos.Y -= PADDLE_SPEED * State.DeltaTime;
-        }));
+        });
         
-        _inputSubscriptions.Add(events.Subscribe(InputEventNames.OnKeyDown, Key.Down, () =>
+        windowEvents.Subscribe(InputEventNames.OnKeyDown, Key.Down, () =>
         {
             if (!_gameState.IsPaused)
                 _rightPaddlePos.Y += PADDLE_SPEED * State.DeltaTime;
-        }));
+        });
         
         ResetGame();
     }
@@ -408,12 +415,8 @@ class PongGame : GameApplication
         Console.WriteLine("Shutting down Pong game...");
 #endif
         
-        // Clean up input subscriptions to prevent memory leaks
-        foreach (var subscription in _inputSubscriptions)
-        {
-            subscription.Dispose();
-        }
-        _inputSubscriptions.Clear();
+        // Input subscriptions are automatically disposed by GameApplication
+        // No manual cleanup needed!
     }
 }
 

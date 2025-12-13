@@ -45,7 +45,11 @@ public sealed class Window : IDisposable
         }
     }
     
-    internal Window(string title, int width, int height, bool resizable, bool vsync)
+    /// <summary>
+    /// Creates a new window with the specified configuration.
+    /// Windows should be created in Program.cs and passed to GameApplication.
+    /// </summary>
+    public Window(string title, int width, int height, bool resizable = true, bool vsync = true)
     {
         _title = title;
         

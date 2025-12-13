@@ -19,6 +19,8 @@ class AutoPongGame : GameApplication
     private const float WINDOW_WIDTH = 1200.0f;
     private const float WINDOW_HEIGHT = 800.0f;
     
+    private readonly Window _window;
+    
     // Game state
     private Vector2 _leftPaddlePos;
     private Vector2 _rightPaddlePos;
@@ -27,13 +29,21 @@ class AutoPongGame : GameApplication
     private int _leftScore;
     private int _rightScore;
     
-    protected override void OnInitialize()
+    /// <summary>
+    /// Initializes a new automated Pong game with the specified window.
+    /// Window should be created in Program.cs.
+    /// </summary>
+    public AutoPongGame(Window window) : base(window)
+    {
+        _window = window ?? throw new ArgumentNullException(nameof(window));
+    }
+    
+    protected override void OnInitialize(InputEventSubscriptionHelper events)
     {
         Console.WriteLine("Initializing Automated Pong game...");
         Console.WriteLine("Paddles will move automatically to follow the ball.");
         
-        CreateWindow("Rusty Sharpy - Auto Pong", (int)WINDOW_WIDTH, (int)WINDOW_HEIGHT, resizable: false, vsync: true);
-        
+        // Note: This game doesn't use input, so we ignore the events parameter
         ResetGame();
     }
     

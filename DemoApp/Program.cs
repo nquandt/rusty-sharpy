@@ -10,15 +10,19 @@ class Program
         static void Main(string[] args)
         {
             // Run Pong game with keyboard input
-            using var app = new PongGame();
+            // Windows are created in Program.cs and passed to GameApplication
+            var window = new Window("Rusty Sharpy - Pong", 1200, 800, resizable: false, vsync: false);
+            using var app = new PongGame(window);
             app.Run();
             
             // Uncomment to run automated Pong (no inputs needed - good for testing rendering):
-            // using var app = new AutoPongGame();
+            // var window = new Window("Rusty Sharpy - Auto Pong", 1200, 800, resizable: false, vsync: true);
+            // using var app = new AutoPongGame(window);
             // app.Run();
             
             // Uncomment to run animated demo instead:
-            // using var app = new DemoApp();
+            // var window = new Window("Rusty Sharpy - Animated 2D Demo", 1200, 800, resizable: true, vsync: false);
+            // using var app = new DemoApp(window);
             // app.Run();
         }
 }
