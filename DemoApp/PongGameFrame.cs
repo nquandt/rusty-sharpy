@@ -54,20 +54,20 @@ class PongGameFrame : WindowFrame
         // Bounds are set when adding the frame to a window in Program.cs
     }
     
-    protected override void OnAttach()
+    protected override void OnAttach(FrameInputEventBus events)
     {
         // Subscribe to input events - frames own their subscriptions
         // Subscriptions are automatically disposed when frame is detached
         
         // Discrete events (fire once)
-        InputEvents.Subscribe(InputEventNames.OnKeyPressed, Key.Space, TogglePause);
-        InputEvents.Subscribe(InputEventNames.OnKeyPressed, Key.Escape, ResetGame);
+        events.Subscribe(InputEventNames.OnKeyPressed, Key.Space, TogglePause);
+        events.Subscribe(InputEventNames.OnKeyPressed, Key.Escape, ResetGame);
         
         // Continuous movement events (fire every frame with deltaTime)
-        InputEvents.Subscribe(InputEventNames.OnKeyDown, Key.W, MoveLeftPaddleUp);
-        InputEvents.Subscribe(InputEventNames.OnKeyDown, Key.S, MoveLeftPaddleDown);
-        InputEvents.Subscribe(InputEventNames.OnKeyDown, Key.Up, MoveRightPaddleUp);
-        InputEvents.Subscribe(InputEventNames.OnKeyDown, Key.Down, MoveRightPaddleDown);
+        events.Subscribe(InputEventNames.OnKeyDown, Key.W, MoveLeftPaddleUp);
+        events.Subscribe(InputEventNames.OnKeyDown, Key.S, MoveLeftPaddleDown);
+        events.Subscribe(InputEventNames.OnKeyDown, Key.Up, MoveRightPaddleUp);
+        events.Subscribe(InputEventNames.OnKeyDown, Key.Down, MoveRightPaddleDown);
         
         ResetGame();
     }

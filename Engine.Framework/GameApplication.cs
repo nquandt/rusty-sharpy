@@ -242,8 +242,10 @@ public class GameApplication : IDisposable
     /// </summary>
     private void DestroyWindow(Window window)
     {
+        System.Diagnostics.Debug.WriteLine($"[GameApplication] DestroyWindow: Removing window {window.Id}");
         _windows.Remove(window);
         window.Dispose();
+        System.Diagnostics.Debug.WriteLine($"[GameApplication] DestroyWindow: Window {window.Id} disposed");
     }
     
     // ========================================================================
@@ -266,9 +268,12 @@ public class GameApplication : IDisposable
         _frameTimer.Restart();
         _lastFrameTime = 0;
         
+        // Track if we started in headless mode (no windows at start)
+        bool startedHeadless = _windows.Count == 0;
+        
         // Headless mode: run until Exit() is called
         // Windowed mode: run until Exit() is called OR all windows are closed
-        while (_running && (_windows.Count > 0 || IsHeadless()))
+        while (_running && (_windows.Count > 0 || startedHeadless))
         {
             // ================================================================
             // AAA Game Loop Structure (matching example document)
@@ -287,6 +292,7 @@ public class GameApplication : IDisposable
                     if (!window.PollEvents())
                     {
                         // Window wants to close - mark for destruction
+                        System.Diagnostics.Debug.WriteLine($"[GameApplication] Window {window.Id} requested close, marking for destruction");
                         windowsToDestroy.Add(window);
                     }
                 }
@@ -298,10 +304,11 @@ public class GameApplication : IDisposable
                 }
             }
             
-            // Exit immediately if no windows remain (unless headless mode)
+            // Exit immediately if no windows remain (unless we started headless)
             // The while loop condition will also check this, but we break early to avoid unnecessary work
-            if (_windows.Count == 0 && !IsHeadless())
+            if (_windows.Count == 0 && !startedHeadless)
             {
+                System.Diagnostics.Debug.WriteLine("[GameApplication] No windows remaining, setting _running = false and breaking loop");
                 _running = false;
                 break; // Exit the while loop immediately
             }

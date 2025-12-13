@@ -212,11 +212,12 @@ public abstract class WindowFrame
     /// <summary>
     /// Called when this frame is attached to a window.
     /// Window property is now set, and bounds have been calculated.
-    /// Override to load resources and initialize state.
+    /// Override to load resources, initialize state, and subscribe to input events.
     /// 
     /// Note: You do not need to call base.OnAttach() - the base implementation is empty.
     /// </summary>
-    protected virtual void OnAttach() { }
+    /// <param name="events">Event subscriber for registering input event subscriptions. Subscriptions are automatically disposed when the frame is detached.</param>
+    protected virtual void OnAttach(FrameInputEventBus events) { }
     
     /// <summary>
     /// Called when this frame is detached from a window.
@@ -335,7 +336,9 @@ public abstract class WindowFrame
             _bounds = new Rectangle(0, 0, windowSize.X, windowSize.Y);
         }
         
-        OnAttach();
+        // Create event bus for this frame and pass it to OnAttach
+        _inputEvents = new FrameInputEventBus(_window.Input.Events);
+        OnAttach(_inputEvents);
     }
     
     /// <summary>
