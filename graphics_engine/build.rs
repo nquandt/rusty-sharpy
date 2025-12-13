@@ -121,6 +121,13 @@ fn convert_to_library_import(content: &str) -> String {
         internal const uint COMMAND_LINE = 2;
         internal const uint COMMAND_TEXT = 3;
         
+        // Event types
+        internal const uint EVENT_KEY = 1;
+        internal const uint EVENT_MOUSE_BUTTON = 2;
+        internal const uint EVENT_MOUSE_MOTION = 3;
+        internal const uint EVENT_MOUSE_WHEEL = 4;
+        internal const uint EVENT_WINDOW = 5;
+        
         
 "#
         ).to_string();

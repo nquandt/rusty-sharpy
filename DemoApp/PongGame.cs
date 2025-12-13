@@ -1,6 +1,7 @@
 using Engine.Framework;
 using Engine.Framework.Input;
 using Engine.Framework.Math;
+using Engine.Framework.Core;
 using System;
 using System.Diagnostics;
 
@@ -18,20 +19,36 @@ class PongGame : GameApplication
     private const float BALL_SPEED = 350.0f;
     private const float PADDLE_MARGIN = 30.0f;
     
-    private Keyboard? _keyboard;
     private Window? _window;
+    private List<InputSubscription> _inputSubscriptions = new();
     
-    // Game state
+    // Game-specific state (extends base GameState)
+    private class PongGameState : GameState
+    {
+        public bool IsPaused { get; set; }
+        public bool IsStarted { get; set; }
+        public float GameTime { get; set; }
+        public float Countdown { get; set; }
+        
+        public override void Reset()
+        {
+            base.Reset();
+            IsPaused = false;
+            IsStarted = false;
+            GameTime = 0f;
+            Countdown = 1.0f;
+        }
+    }
+    
+    private PongGameState _gameState = new();
+    
+    // Game entities
     private Vector2 _leftPaddlePos;
     private Vector2 _rightPaddlePos;
     private Vector2 _ballPos;
     private Vector2 _ballVelocity;
     private int _leftScore;
     private int _rightScore;
-    private bool _gameStarted;
-    private bool _gamePaused;
-    private float _countdown;
-    private float _gameTime; // Track game time for ball speed increase
     private int _totalHits; // Track paddle hits for speed increase
     
     protected override void OnInitialize()
@@ -47,7 +64,57 @@ class PongGame : GameApplication
         Console.WriteLine($"Window created with ID: {_window.Id}");
 #endif
         
-        _keyboard = new Keyboard(_window);
+        // Subscribe to input events - ALL input handled via subscriptions
+        // This is the reactive pattern: subscribe to events, mutate state/entities in callbacks
+        var events = _window.Input.Events;
+        
+        // Discrete events (onKeyPressed) - fire once when key is pressed
+        // Use InputEventNames constants to prevent typos and ensure zero allocations
+        _inputSubscriptions.Add(events.Subscribe(InputEventNames.OnKeyPressed, Key.Space, () =>
+        {
+            // Mutate state directly in callback
+            if (!_gameState.IsStarted)
+            {
+                _gameState.IsStarted = true;
+                _gameState.Countdown = 0;
+            }
+            else
+            {
+                _gameState.IsPaused = !_gameState.IsPaused;
+            }
+        }));
+        
+        _inputSubscriptions.Add(events.Subscribe(InputEventNames.OnKeyPressed, Key.Escape, () =>
+        {
+            ResetGame();
+        }));
+        
+        // Continuous events (onKeyDown) - fire every frame while key is held
+        // Movement keys use subscriptions too - cleaner and more consistent!
+        // Zero allocations per frame - EventKey struct is reused efficiently
+        _inputSubscriptions.Add(events.Subscribe(InputEventNames.OnKeyDown, Key.W, () =>
+        {
+            if (!_gameState.IsPaused)
+                _leftPaddlePos.Y -= PADDLE_SPEED * State.DeltaTime;
+        }));
+        
+        _inputSubscriptions.Add(events.Subscribe(InputEventNames.OnKeyDown, Key.S, () =>
+        {
+            if (!_gameState.IsPaused)
+                _leftPaddlePos.Y += PADDLE_SPEED * State.DeltaTime;
+        }));
+        
+        _inputSubscriptions.Add(events.Subscribe(InputEventNames.OnKeyDown, Key.Up, () =>
+        {
+            if (!_gameState.IsPaused)
+                _rightPaddlePos.Y -= PADDLE_SPEED * State.DeltaTime;
+        }));
+        
+        _inputSubscriptions.Add(events.Subscribe(InputEventNames.OnKeyDown, Key.Down, () =>
+        {
+            if (!_gameState.IsPaused)
+                _rightPaddlePos.Y += PADDLE_SPEED * State.DeltaTime;
+        }));
         
         ResetGame();
     }
@@ -77,49 +144,46 @@ class PongGame : GameApplication
             MathF.Sin(angle) * BALL_SPEED
         );
         
-        _gameStarted = false;
-        _gamePaused = false;
-        _countdown = 1.0f; // Shorter countdown for faster start
-        _gameTime = 0.0f;
+        _gameState.Reset();
         _totalHits = 0;
+    }
+    
+    /// <summary>
+    /// Updates game state based on time and game logic.
+    /// Input events are handled via subscriptions - they mutate state directly.
+    /// </summary>
+    protected override void OnUpdateState(GameState state)
+    {
+        // Update countdown - auto-start after countdown
+        if (!_gameState.IsStarted && _gameState.Countdown > 0)
+        {
+            _gameState.Countdown -= state.DeltaTime;
+            if (_gameState.Countdown <= 0)
+            {
+                _gameState.IsStarted = true;
+                _gameState.Countdown = 0;
+            }
+        }
+        
+        // Decrement countdown after game starts to fade out "PLAYING" text
+        if (_gameState.IsStarted && !_gameState.IsPaused && _gameState.Countdown > -1.0f)
+        {
+            _gameState.Countdown -= state.DeltaTime;
+        }
+        
+        // Update game time (only when playing)
+        if (_gameState.IsStarted && !_gameState.IsPaused)
+        {
+            _gameState.GameTime += state.DeltaTime;
+        }
     }
     
     protected override void OnUpdate(float deltaTime)
     {
         try
         {
-            // Update keyboard state
-            _keyboard?.Update();
-            
-            // Update paddle positions based on keyboard
-            if (_keyboard?.IsKeyDown(Key.W) == true)
-            {
-                _leftPaddlePos.Y -= PADDLE_SPEED * deltaTime;
-            }
-            if (_keyboard?.IsKeyDown(Key.S) == true)
-            {
-                _leftPaddlePos.Y += PADDLE_SPEED * deltaTime;
-            }
-            var upPressed = _keyboard?.IsKeyDown(Key.Up) == true;
-            var downPressed = _keyboard?.IsKeyDown(Key.Down) == true;
-            
-#if DEBUG
-            if (upPressed || downPressed)
-            {
-                Console.WriteLine($"Arrow keys - Up: {upPressed}, Down: {downPressed}, Right paddle Y: {_rightPaddlePos.Y}");
-            }
-#endif
-            
-            if (upPressed)
-            {
-                _rightPaddlePos.Y -= PADDLE_SPEED * deltaTime;
-            }
-            if (downPressed)
-            {
-                _rightPaddlePos.Y += PADDLE_SPEED * deltaTime;
-            }
-            
-            // Clamp paddles to screen
+            // All input is handled via subscriptions - no key checking here!
+            // Just clamp paddles to screen bounds (this is game logic, not input)
             _leftPaddlePos.Y = Math.Clamp(_leftPaddlePos.Y, 0, 800 - PADDLE_HEIGHT);
             _rightPaddlePos.Y = Math.Clamp(_rightPaddlePos.Y, 0, 800 - PADDLE_HEIGHT);
         }
@@ -128,47 +192,16 @@ class PongGame : GameApplication
 #if DEBUG
             Console.WriteLine($"Update error: {ex}");
             Console.WriteLine($"Stack trace: {ex.StackTrace}");
+#else
+            _ = ex; // Suppress unused variable warning in release builds
 #endif
         }
         
-        // Handle game start/pause
-        if (_keyboard?.IsKeyPressed(Key.Space) == true)
-        {
-            if (!_gameStarted)
-            {
-                _gameStarted = true;
-                _countdown = 0;
-            }
-            else
-            {
-                _gamePaused = !_gamePaused;
-            }
-        }
-        
-        if (_keyboard?.IsKeyPressed(Key.Escape) == true)
-        {
-            ResetGame();
-        }
-        
-        // Update countdown - auto-start after countdown
-        if (!_gameStarted && _countdown > 0)
-        {
-            _countdown -= deltaTime;
-            if (_countdown <= 0)
-            {
-                _gameStarted = true;
-                _countdown = 0; // Ensure it's 0
-            }
-        }
-        
         // Update ball if game is started and not paused
-        if (_gameStarted && !_gamePaused && _countdown <= 0)
+        if (_gameState.IsStarted && !_gameState.IsPaused && _gameState.Countdown <= 0)
         {
-            // Increase game time
-            _gameTime += deltaTime;
-            
             // Gradually increase ball speed over time (every 5 seconds, increase by 5%)
-            var speedMultiplier = 1.0f + (_gameTime / 5.0f) * 0.05f;
+            var speedMultiplier = 1.0f + (_gameState.GameTime / 5.0f) * 0.05f;
             var currentSpeed = _ballVelocity.Length;
             var baseSpeed = BALL_SPEED * speedMultiplier;
             
@@ -260,7 +293,7 @@ class PongGame : GameApplication
         if (random.Next(2) == 0) angle += (float)Math.PI;
         
         // Reset ball to base speed, but keep game time multiplier
-        var speedMultiplier = 1.0f + (_gameTime / 5.0f) * 0.05f;
+        var speedMultiplier = 1.0f + (_gameState.GameTime / 5.0f) * 0.05f;
         var baseSpeed = BALL_SPEED * speedMultiplier;
         
         _ballVelocity = new Vector2(
@@ -268,7 +301,7 @@ class PongGame : GameApplication
             MathF.Sin(angle) * baseSpeed
         );
         
-        _countdown = 1.0f;
+        _gameState.Countdown = 1.0f;
     }
     
     protected override void OnRender(Window window, Renderer renderer)
@@ -300,22 +333,22 @@ class PongGame : GameApplication
         renderer.DrawText(1200 / 2 - 150, scoreY, 72, _leftScore.ToString(), Color.White);
         renderer.DrawText(1200 / 2 + 100, scoreY, 72, _rightScore.ToString(), Color.White);
         
-        // Draw countdown or pause message
-        if (!_gameStarted && _countdown > 0)
+        // Draw countdown or pause message (use GameState)
+        if (!_gameState.IsStarted && _gameState.Countdown > 0)
         {
-            var countdownText = MathF.Ceiling(_countdown).ToString();
+            var countdownText = MathF.Ceiling(_gameState.Countdown).ToString();
             renderer.DrawText(1200 / 2 - 30, 400, 48, countdownText, Color.Yellow);
             renderer.DrawText(1200 / 2 - 150, 450, 24, "Press SPACE to start", Color.Yellow);
         }
-        else if (_gamePaused)
+        else if (_gameState.IsPaused)
         {
             renderer.DrawText(1200 / 2 - 80, 400, 36, "PAUSED", Color.Yellow);
             renderer.DrawText(1200 / 2 - 120, 450, 24, "Press SPACE to resume", Color.Yellow);
         }
-        else if (_gameStarted)
+        else if (_gameState.IsStarted)
         {
             // Show "PLAYING" briefly after start
-            if (_countdown > -0.5f)
+            if (_gameState.Countdown > -0.5f)
             {
                 renderer.DrawText(1200 / 2 - 100, 400, 36, "PLAYING!", Color.Green);
             }
@@ -335,14 +368,14 @@ class PongGame : GameApplication
         renderer.DrawText(10, 140, 16, $"Ball: ({_ballPos.X:F0}, {_ballPos.Y:F0})", Color.Yellow);
         
         // Debug: Show if any keys are pressed
-        if (_keyboard != null)
+        if (_window != null)
         {
             var keysPressed = "";
-            if (_keyboard.IsKeyDown(Key.W)) keysPressed += "W ";
-            if (_keyboard.IsKeyDown(Key.S)) keysPressed += "S ";
-            if (_keyboard.IsKeyDown(Key.Up)) keysPressed += "Up ";
-            if (_keyboard.IsKeyDown(Key.Down)) keysPressed += "Down ";
-            if (_keyboard.IsKeyDown(Key.Space)) keysPressed += "Space ";
+            if (_window.Input.IsKeyDown(Key.W)) keysPressed += "W ";
+            if (_window.Input.IsKeyDown(Key.S)) keysPressed += "S ";
+            if (_window.Input.IsKeyDown(Key.Up)) keysPressed += "Up ";
+            if (_window.Input.IsKeyDown(Key.Down)) keysPressed += "Down ";
+            if (_window.Input.IsKeyDown(Key.Space)) keysPressed += "Space ";
             if (!string.IsNullOrEmpty(keysPressed))
             {
                 renderer.DrawText(10, 770, 14, $"Keys: {keysPressed}", Color.Green);
@@ -374,6 +407,13 @@ class PongGame : GameApplication
 #if DEBUG
         Console.WriteLine("Shutting down Pong game...");
 #endif
+        
+        // Clean up input subscriptions to prevent memory leaks
+        foreach (var subscription in _inputSubscriptions)
+        {
+            subscription.Dispose();
+        }
+        _inputSubscriptions.Clear();
     }
 }
 

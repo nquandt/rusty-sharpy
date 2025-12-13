@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using Engine.Framework.Native;
+using Engine.Framework.Input;
 using WindowHandle = Engine.Framework.Native.WindowHandle;
 using WindowConfig = Engine.Framework.Native.WindowConfig;
 using RenderContext = Engine.Framework.Native.RenderContext;
@@ -20,6 +21,16 @@ public sealed class Window : IDisposable
     /// Gets the unique identifier for this window.
     /// </summary>
     public uint Id { get; }
+    
+    /// <summary>
+    /// Gets the input manager for this window.
+    /// </summary>
+    public InputManager Input { get; }
+    
+    /// <summary>
+    /// Gets the window handle for native calls.
+    /// </summary>
+    internal WindowHandle GetHandle() => _handle;
     
     /// <summary>
     /// Gets or sets the window title.
@@ -63,6 +74,7 @@ public sealed class Window : IDisposable
         }
         
         Id = _handle.value;
+        Input = new InputManager(this);
     }
     
     /// <summary>

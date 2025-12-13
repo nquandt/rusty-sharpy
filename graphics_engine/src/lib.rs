@@ -54,6 +54,111 @@ pub struct WindowConfig {
 }
 
 // ============================================================================
+// INPUT EVENT TYPES
+// ============================================================================
+
+/// Input event type constants
+pub const EVENT_KEY: u32 = 1;
+pub const EVENT_MOUSE_BUTTON: u32 = 2;
+pub const EVENT_MOUSE_MOTION: u32 = 3;
+pub const EVENT_MOUSE_WHEEL: u32 = 4;
+pub const EVENT_WINDOW: u32 = 5;
+
+/// Key event data
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct KeyEvent {
+    /// Key code (scan code or logical key code)
+    pub key_code: u32,
+    /// Physical scan code from keyboard
+    pub scan_code: u32,
+    /// Whether key is pressed (1) or released (0)
+    pub pressed: u8,
+    /// Whether this is a key repeat event (1) or initial press (0)
+    pub repeat: u8,
+    /// Padding to align struct
+    _padding: [u8; 2],
+}
+
+/// Mouse button event data
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct MouseButtonEvent {
+    /// Button ID (0=left, 1=right, 2=middle, etc.)
+    pub button: u32,
+    /// Whether button is pressed (1) or released (0)
+    pub pressed: u8,
+    /// X position in window coordinates
+    pub x: f32,
+    /// Y position in window coordinates
+    pub y: f32,
+}
+
+/// Mouse motion event data
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct MouseMotionEvent {
+    /// X position in window coordinates
+    pub x: f32,
+    /// Y position in window coordinates
+    pub y: f32,
+    /// X delta (movement since last event)
+    pub delta_x: f32,
+    /// Y delta (movement since last event)
+    pub delta_y: f32,
+}
+
+/// Mouse wheel event data
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct MouseWheelEvent {
+    /// X scroll delta
+    pub delta_x: f32,
+    /// Y scroll delta
+    pub delta_y: f32,
+}
+
+/// Window event data
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct WindowEventData {
+    /// Window event type (resize, focus, etc.)
+    pub event_type: u32,
+    /// Width (for resize events)
+    pub width: u32,
+    /// Height (for resize events)
+    pub height: u32,
+    /// Padding
+    _padding: [u8; 4],
+}
+
+/// Input event data union - matches spec
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct InputEventData {
+    /// Key event data (when event_type == EVENT_KEY)
+    pub key: KeyEvent,
+    /// Mouse button event data (when event_type == EVENT_MOUSE_BUTTON)
+    pub mouse_button: MouseButtonEvent,
+    /// Mouse motion event data (when event_type == EVENT_MOUSE_MOTION)
+    pub mouse_motion: MouseMotionEvent,
+    /// Mouse wheel event data (when event_type == EVENT_MOUSE_WHEEL)
+    pub mouse_wheel: MouseWheelEvent,
+    /// Window event data (when event_type == EVENT_WINDOW)
+    pub window: WindowEventData,
+}
+
+/// Input event - matches spec
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct InputEvent {
+    /// Event type (EVENT_KEY, EVENT_MOUSE_BUTTON, etc.)
+    pub event_type: u32,
+    /// Event data (union of all event types)
+    pub data: InputEventData,
+}
+
+// ============================================================================
 // RENDERING TYPES
 // ============================================================================
 
@@ -284,6 +389,30 @@ pub unsafe extern "C" fn window_end_frame(handle: WindowHandle, context: *mut Re
 #[no_mangle]
 pub extern "C" fn window_is_key_pressed(handle: WindowHandle, key_code: u32) -> bool {
     window::window_is_key_pressed(handle, key_code)
+}
+
+/// Get queued input events for a window.
+/// 
+/// This function drains the event queue and returns all events that have been
+/// queued since the last call. The events are copied into the provided buffer.
+/// 
+/// # Arguments
+/// * `handle` - The window handle
+/// * `events_out` - Buffer to write events to (must be large enough)
+/// * `capacity` - Maximum number of events the buffer can hold
+/// 
+/// # Returns
+/// Returns the number of events written to the buffer (0 if no events, or capacity if buffer is full).
+/// 
+/// # Safety
+/// The events_out pointer must be valid for at least `capacity * size_of::<InputEvent>()` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn window_get_events(
+    handle: WindowHandle,
+    events_out: *mut InputEvent,
+    capacity: usize,
+) -> usize {
+    window::window_get_events(handle, events_out, capacity)
 }
 
 // ============================================================================

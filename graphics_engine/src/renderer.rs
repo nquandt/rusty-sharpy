@@ -182,7 +182,7 @@ impl RenderState {
         let mut rectangles = Vec::new();
         let mut text_commands = Vec::new();
 
-        for (i, cmd) in commands.iter().enumerate() {
+        for (_i, cmd) in commands.iter().enumerate() {
             // Debug logging - only compiled in debug builds or with verbose-logging feature
             #[cfg(any(debug_assertions, feature = "verbose-logging"))]
             if i < 10 {
@@ -300,7 +300,7 @@ impl RenderState {
             render_pass.set_pipeline(&self.render_pipeline);
             
             // Collect all rectangles (including text rectangles) into one batch
-            let num_command_rects = rectangles.len();
+            let _num_command_rects = rectangles.len();
             let mut all_rectangles = rectangles;
             
             // Process text commands and convert to rectangles

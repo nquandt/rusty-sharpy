@@ -15,19 +15,20 @@ use winit::event::WindowEvent;
 use winit::platform::windows::{EventLoopBuilderExtWindows, WindowAttributesExtWindows};
 
 use crate::renderer::RenderState;
-use crate::{WindowHandle, WindowConfig, RenderContext, ERROR_SUCCESS, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_FAILED};
-use crate::input::keyboard_event_to_keycode;
+use crate::{WindowHandle, WindowConfig, RenderContext, InputEvent, ERROR_SUCCESS, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_FAILED};
+use crate::input::{keyboard_event_to_keycode, keyboard_event_to_input_event};
 
 // ============================================================================
 // WINDOW REGISTRY
 // ============================================================================
 
-/// Window entry stores window, close flag, render state, and keyboard state
+/// Window entry stores window, close flag, render state, keyboard state, and event queue
 struct WindowEntry {
     window: Arc<Mutex<Option<Window>>>,
     should_close: Arc<AtomicBool>,
     render_state: Arc<Mutex<Option<RenderState>>>,
     keyboard_state: Arc<Mutex<std::collections::HashSet<u32>>>, // Set of pressed key codes
+    event_queue: Arc<Mutex<Vec<InputEvent>>>, // Queue of input events waiting to be processed
 }
 
 /// Global window registry
@@ -61,6 +62,7 @@ struct WindowApplicationHandler {
     should_close: Arc<AtomicBool>,
     render_state: Arc<Mutex<Option<RenderState>>>,
     keyboard_state: Arc<Mutex<std::collections::HashSet<u32>>>,
+    event_queue: Arc<Mutex<Vec<InputEvent>>>,
     window_id: Option<WindowId>,
     window_attrs: Option<winit::window::WindowAttributes>,
     vsync: bool,
@@ -122,7 +124,7 @@ impl ApplicationHandler for WindowApplicationHandler {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                // Handle keyboard input
+                // Update keyboard state (for backward compatibility)
                 if let Ok(mut keys) = self.keyboard_state.lock() {
                     let key_code = keyboard_event_to_keycode(event.physical_key, &event.logical_key);
                     
@@ -139,6 +141,21 @@ impl ApplicationHandler for WindowApplicationHandler {
                                 log::debug!("Key {} released, total keys: {}", key_code, keys.len());
                             }
                         }
+                    }
+                }
+                
+                // Queue InputEvent for event-driven system
+                if let Some(input_event) = keyboard_event_to_input_event(
+                    event.physical_key,
+                    &event.logical_key,
+                    event.state,
+                    event.repeat,
+                ) {
+                    if let Ok(mut queue) = self.event_queue.lock() {
+                        queue.push(input_event);
+                        #[cfg(any(debug_assertions, feature = "verbose-logging"))]
+                        log::debug!("Queued input event: key_code={}, pressed={}", 
+                                   input_event.data.key.key_code, input_event.data.key.pressed);
                     }
                 }
             }
@@ -213,12 +230,14 @@ pub(crate) fn window_create(config: WindowConfig) -> WindowHandle {
         let should_close = Arc::new(AtomicBool::new(false));
         let render_state = Arc::new(Mutex::new(None));
         let keyboard_state = Arc::new(Mutex::new(std::collections::HashSet::<u32>::new()));
+        let event_queue = Arc::new(Mutex::new(Vec::<InputEvent>::new()));
         
         let entry = WindowEntry {
             window: window_arc.clone(),
             should_close: should_close.clone(),
             render_state: render_state.clone(),
             keyboard_state: keyboard_state.clone(),
+            event_queue: event_queue.clone(),
         };
         
         reg_inner.windows.insert(id, entry);
@@ -271,11 +290,13 @@ pub(crate) fn window_create(config: WindowConfig) -> WindowHandle {
             // Create application handler with window attributes
             let vsync = config.vsync;
             let keyboard_state_clone = keyboard_state.clone();
+            let event_queue_clone = event_queue.clone();
             let mut app_handler = WindowApplicationHandler {
                 window: window_clone.clone(),
                 should_close: should_close_clone.clone(),
                 render_state: render_state.clone(),
                 keyboard_state: keyboard_state_clone.clone(),
+                event_queue: event_queue_clone.clone(),
                 window_id: None,
                 window_attrs: Some(window_attributes),
                 vsync,
@@ -541,5 +562,58 @@ pub(crate) fn window_is_key_pressed(handle: WindowHandle, key_code: u32) -> bool
     }
     
     false
+}
+
+/// Get queued input events for a window.
+/// 
+/// This function drains the event queue and returns all events that have been
+/// queued since the last call. The events are copied into the provided buffer.
+/// 
+/// # Arguments
+/// * `handle` - The window handle
+/// * `events_out` - Buffer to write events to (must be large enough)
+/// * `capacity` - Maximum number of events the buffer can hold
+/// 
+/// # Returns
+/// Returns the number of events written to the buffer (0 if no events, or capacity if buffer is full).
+/// 
+/// # Safety
+/// The events_out pointer must be valid for at least `capacity * size_of::<InputEvent>()` bytes.
+pub(crate) unsafe fn window_get_events(
+    handle: WindowHandle,
+    events_out: *mut InputEvent,
+    capacity: usize,
+) -> usize {
+    if handle.value == 0 || events_out.is_null() || capacity == 0 {
+        return 0;
+    }
+    
+    let registry = get_registry();
+    let reg = registry.lock().unwrap();
+    
+    if let Some(reg_inner) = reg.as_ref() {
+        if let Some(entry) = reg_inner.windows.get(&handle.value) {
+            if let Ok(mut queue) = entry.event_queue.lock() {
+                let count = queue.len().min(capacity);
+                
+                // Copy events to output buffer
+                for i in 0..count {
+                    *events_out.add(i) = queue[i];
+                }
+                
+                // Clear the queue after copying
+                queue.clear();
+                
+                #[cfg(any(debug_assertions, feature = "verbose-logging"))]
+                if count > 0 {
+                    log::debug!("Retrieved {} input events from queue", count);
+                }
+                
+                return count;
+            }
+        }
+    }
+    
+    0
 }
 
