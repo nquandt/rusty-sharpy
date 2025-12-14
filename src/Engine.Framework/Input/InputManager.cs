@@ -99,6 +99,11 @@ public class InputManager
                 HandleMouseMotionEvent(evt.data.mouse_motion);
                 break;
             case NativeMethods.EVENT_MOUSE_WHEEL:
+                // Debug output disabled
+                // {
+                //     var wheel = evt.data.mouse_wheel;
+                //     System.Console.WriteLine($"[InputManager.ProcessEvent] Processing wheel event: DeltaX={wheel.delta_x}, DeltaY={wheel.delta_y}");
+                // }
                 HandleMouseWheelEvent(evt.data.mouse_wheel);
                 break;
             case NativeMethods.EVENT_WINDOW:

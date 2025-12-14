@@ -421,17 +421,31 @@ public class GameApplication : IDisposable
         
         foreach (var evt in queuedEvents)
         {
-            var mousePos = GetMousePositionFromEvent(evt);
+            // Debug: log wheel events (disabled)
+            // if (evt.EventType == NativeMethods.EVENT_MOUSE_WHEEL)
+            // {
+            //     var wheel = evt.MouseWheel;
+            //     System.Console.WriteLine($"[GameApplication.RouteEventsToFrames] Routing wheel event: DeltaX={wheel.DeltaX}, DeltaY={wheel.DeltaY}");
+            // }
+            
+            var mousePos = GetMousePositionFromEvent(evt, window);
+            
+            // Special handling for mouse wheel events: if position is unavailable or (0,0),
+            // try to route to frames that might want to handle it (e.g., scrollable content)
+            bool isWheelEvent = evt.EventType == NativeMethods.EVENT_MOUSE_WHEEL;
+            bool usePositionRouting = mousePos.HasValue && (mousePos.Value.X != 0 || mousePos.Value.Y != 0);
             
             // Route to frames in z-order (highest first)
             // Iterate in reverse since frames are sorted ascending for rendering
+            bool eventConsumed = false;
             foreach (var frame in window.Frames.Reverse())
             {
                 if (!frame.Enabled)
                     continue;
                 
-                // For mouse events, only route to frames that contain the mouse position
-                if (mousePos.HasValue)
+                // For mouse events with valid position, only route to frames that contain the mouse
+                // For wheel events without valid position, route to all frames (let them decide)
+                if (usePositionRouting && mousePos.HasValue)
                 {
                     if (!frame.Bounds.Contains(mousePos.Value))
                         continue;
@@ -441,21 +455,46 @@ public class GameApplication : IDisposable
                     // TODO: Create a local-coordinate version of the event for the frame
                     // For now, frames receive window coordinates and must transform themselves
                 }
+                else if (isWheelEvent && !usePositionRouting)
+                {
+                    // For wheel events without position, still check if mouse is over frame
+                    // using current MousePosition (might be stale, but better than nothing)
+                    var currentMousePos = window.Input.MousePosition;
+                    if (currentMousePos.X != 0 || currentMousePos.Y != 0)
+                    {
+                        if (!frame.Bounds.Contains(currentMousePos))
+                            continue;
+                    }
+                    // If MousePosition is also (0,0), route to all frames and let them decide
+                }
+                else if (!isWheelEvent && !mousePos.HasValue)
+                {
+                    // For non-mouse events without position (e.g., keyboard), route to all frames
+                    // (already handled by the logic above, but explicit for clarity)
+                }
                 
                 // Route event to frame
                 var result = frame.RouteEvent(evt);
                 if (result == EventResult.Consumed)
                 {
+                    eventConsumed = true;
                     break; // Stop propagation
                 }
             }
+            
+            // Debug: log if wheel event wasn't consumed (disabled)
+            // if (isWheelEvent && !eventConsumed)
+            // {
+            //     System.Console.WriteLine($"[GameApplication] Wheel event not consumed. MousePos: {mousePos}, CurrentMousePos: {window.Input.MousePosition}");
+            // }
         }
     }
     
     /// <summary>
     /// Extracts mouse position from an input event, if applicable.
+    /// For events without position (like mouse wheel), uses the current mouse position from InputManager.
     /// </summary>
-    private Vector2? GetMousePositionFromEvent(Input.InputEvent evt)
+    private Vector2? GetMousePositionFromEvent(Input.InputEvent evt, IWindow window)
     {
         switch (evt.EventType)
         {
@@ -464,9 +503,8 @@ public class GameApplication : IDisposable
             case NativeMethods.EVENT_MOUSE_MOTION:
                 return new Vector2(evt.MouseMotion.X, evt.MouseMotion.Y);
             case NativeMethods.EVENT_MOUSE_WHEEL:
-                // Mouse wheel events don't have position in current implementation
-                // Could use InputManager.MousePosition as fallback
-                return null;
+                // Mouse wheel events don't have position, use current mouse position as fallback
+                return window.Input.MousePosition;
             default:
                 return null;
         }

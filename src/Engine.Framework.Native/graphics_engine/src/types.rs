@@ -140,6 +140,7 @@ pub struct DrawCommandData {
     pub text_y: f32,
     pub text_size: f32,
     pub text_color: u32,
+    pub text_bold: u32,  // 0 = regular, non-zero = bold (using u32 for alignment)
     pub text_ptr: *const u8,
     pub text_len: usize,
     

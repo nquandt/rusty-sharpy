@@ -32,10 +32,13 @@ pub struct RenderState {
     pub command_buffer_ptr: *mut DrawCommand, // Safe: points to Vec data, Vec is Send
     pub command_capacity: usize,
     render_pipeline: RenderPipeline,
-    // Font for text rendering - data is leaked to create 'static lifetime
+    // Fonts for text rendering - data is leaked to create 'static lifetime
     #[allow(dead_code)] // Font data is leaked, we don't need to read it
     font_data: Vec<u8>,
     font: Font<'static>,
+    #[allow(dead_code)] // Bold font data is leaked, we don't need to read it
+    bold_font_data: Vec<u8>,
+    bold_font: Option<Font<'static>>, // None if bold font not available
 }
 
 // Safety: RenderState is Send because command_buffer_ptr points to Vec data
@@ -43,6 +46,67 @@ pub struct RenderState {
 unsafe impl Send for RenderState {}
 
 impl RenderState {
+    /// Measure text dimensions without rendering
+    /// Returns (width, height, ascent) where:
+    /// - width: total text width
+    /// - height: total text height (ascent + descent)
+    /// - ascent: font's vertical ascent (used for baseline positioning)
+    pub fn measure_text_with_ascent(&self, text: &str, size: f32, bold: bool) -> (f32, f32, f32) {
+        // Select font based on bold flag
+        let font = if bold {
+            self.bold_font.as_ref().unwrap_or(&self.font)
+        } else {
+            &self.font
+        };
+        
+        if text.is_empty() {
+            let scale = Scale::uniform(size);
+            let v_metrics = font.v_metrics(scale);
+            return (0.0, size * 1.2, v_metrics.ascent);
+        }
+        
+        let scale = Scale::uniform(size);
+        let v_metrics = font.v_metrics(scale);
+        let mut width = 0.0;
+        let mut max_ascent = 0.0;
+        let mut max_descent = 0.0;
+        
+        for ch in text.chars() {
+            if ch == '\n' {
+                // For now, just track width of longest line
+                // Multi-line support would need more complex logic
+                continue;
+            }
+            
+            let glyph = font.glyph(ch).scaled(scale);
+            let h_metrics = glyph.h_metrics();
+            width += h_metrics.advance_width;
+            
+            if let Some(bounding_box) = glyph.exact_bounding_box() {
+                let glyph_ascent = -bounding_box.min.y;
+                let glyph_descent = bounding_box.max.y;
+                max_ascent = if max_ascent > glyph_ascent { max_ascent } else { glyph_ascent };
+                max_descent = if max_descent > glyph_descent { max_descent } else { glyph_descent };
+            }
+        }
+        
+        // Use actual metrics if available, otherwise use font metrics
+        let height = if max_ascent > 0.0 || max_descent > 0.0 {
+            max_ascent + max_descent
+        } else {
+            v_metrics.ascent - v_metrics.descent
+        };
+        
+        let final_height = if height > size * 1.2f32 { height } else { size * 1.2f32 };
+        (width, final_height, v_metrics.ascent) // Return width, height, and font ascent
+    }
+    
+    /// Measure text dimensions without rendering
+    pub fn measure_text(&self, text: &str, size: f32, bold: bool) -> (f32, f32) {
+        let (width, height, _) = self.measure_text_with_ascent(text, size, bold);
+        (width, height)
+    }
+    
     pub fn new(window: &Window, vsync: bool) -> Result<Self, String> {
         let size = window.inner_size();
         
@@ -132,8 +196,10 @@ impl RenderState {
         
         let command_buffer_ptr = command_buffer.as_mut_ptr();
         
-        // Load default font for text rendering
-        let (font_data, font) = load_default_font()?;
+        // Load default fonts for text rendering (regular and bold)
+        let (font_data, font_opt) = load_default_font(false)?;
+        let font = font_opt.expect("Regular font should always be available");
+        let (bold_font_data, bold_font) = load_default_font(true).unwrap_or((Vec::new(), None));
         
         Ok(Self {
             surface,
@@ -147,6 +213,8 @@ impl RenderState {
             render_pipeline,
             font_data,
             font,
+            bold_font_data,
+            bold_font,
         })
     }
     
@@ -180,15 +248,19 @@ impl RenderState {
         // Find clear command
         let mut clear_color = [0.0, 0.0, 0.0, 1.0]; // Default to black
         let mut rectangles = Vec::new();
-        let mut text_commands = Vec::new();
+        let mut text_commands: Vec<(f32, f32, f32, u32, *const u8, usize, bool)> = Vec::new();
 
-        for (_i, cmd) in commands.iter().enumerate() {
+        for (i, cmd) in commands.iter().enumerate() {
             // Debug logging - only compiled in debug builds or with verbose-logging feature
             #[cfg(any(debug_assertions, feature = "verbose-logging"))]
-            if i < 10 {
-                log::debug!("Command[{}]: type={}, rect_x={:.1}, rect_y={:.1}, clear_color=0x{:08X}", 
-                    i, cmd.command_type, cmd.data.rect_x, cmd.data.rect_y, cmd.data.clear_color);
+            {
+                if i < 10 {
+                    log::debug!("Command[{}]: type={}, rect_x={:.1}, rect_y={:.1}, clear_color=0x{:08X}", 
+                        i, cmd.command_type, cmd.data.rect_x, cmd.data.rect_y, cmd.data.clear_color);
+                }
             }
+            #[cfg(not(any(debug_assertions, feature = "verbose-logging")))]
+            let _i = i; // Suppress unused variable warning in release builds
             match cmd.command_type {
                 COMMAND_CLEAR => {
                     clear_color = unpack_color(cmd.data.clear_color);
@@ -246,17 +318,22 @@ impl RenderState {
                     }
                 }
                 COMMAND_TEXT => {
+                    // Extract bold flag from text_size (using sign bit or a separate field)
+                    // For now, we'll use a separate field in the command data
+                    // Check if we have a bold flag field, otherwise default to false
+                    let is_bold = cmd.data.text_bold != 0;
+                    
                     // Log text commands to see what text is being rendered
                     #[cfg(any(debug_assertions, feature = "verbose-logging"))]
                     if text_commands.len() < 10 {
                         unsafe {
                             let text_slice = std::slice::from_raw_parts(cmd.data.text_ptr, cmd.data.text_len);
                             let text_str = String::from_utf8_lossy(text_slice);
-                            log::debug!("Text command {}: x={:.1}, y={:.1}, size={:.1}, text='{}'", 
-                                text_commands.len(), cmd.data.text_x, cmd.data.text_y, cmd.data.text_size, text_str);
+                            log::debug!("Text command {}: x={:.1}, y={:.1}, size={:.1}, bold={}, text='{}'",
+                                text_commands.len(), cmd.data.text_x, cmd.data.text_y, cmd.data.text_size, is_bold, text_str);
                         }
                     }
-                    text_commands.push((cmd.data.text_x, cmd.data.text_y, cmd.data.text_size, cmd.data.text_color, cmd.data.text_ptr, cmd.data.text_len));
+                    text_commands.push((cmd.data.text_x, cmd.data.text_y, cmd.data.text_size, cmd.data.text_color, cmd.data.text_ptr, cmd.data.text_len, is_bold));
                 }
                 _ => {
                     // Unknown command type - silently skip in release builds
@@ -300,12 +377,11 @@ impl RenderState {
             render_pass.set_pipeline(&self.render_pipeline);
             
             // Collect all rectangles (including text rectangles) into one batch
-            let _num_command_rects = rectangles.len();
             let mut all_rectangles = rectangles;
             
             // Process text commands and convert to rectangles
             if !text_commands.is_empty() {
-                for (x, y, size, color, text_ptr, text_len) in &text_commands {
+                for (x, y, size, color, text_ptr, text_len, is_bold) in &text_commands {
                     if text_ptr.is_null() || *text_len == 0 {
                         continue;
                     }
@@ -319,9 +395,16 @@ impl RenderState {
                         continue;
                     };
                     
+                    // Select font based on bold flag
+                    let font = if *is_bold {
+                        self.bold_font.as_ref().unwrap_or(&self.font)
+                    } else {
+                        &self.font
+                    };
+                    
                     // Rasterize text using rusttype
                     let scale = Scale::uniform(*size);
-                    let v_metrics = self.font.v_metrics(scale);
+                    let v_metrics = font.v_metrics(scale);
                     let mut current_x = *x;
                     let start_y = *y + v_metrics.ascent;
                     
@@ -332,7 +415,7 @@ impl RenderState {
                         }
                         
                         // Get glyph and rasterize
-                        let glyph = self.font.glyph(ch).scaled(scale).positioned(point(current_x, start_y));
+                        let glyph = font.glyph(ch).scaled(scale).positioned(point(current_x, start_y));
                         let pixel_rects = rasterize_glyph(&glyph, *color);
                         all_rectangles.extend(pixel_rects);
                         
@@ -348,8 +431,9 @@ impl RenderState {
                 // Debug logging - only compiled in debug builds or with verbose-logging feature
                 #[cfg(any(debug_assertions, feature = "verbose-logging"))]
                 {
-                    log::debug!("Rendering {} rectangles ({} from commands, {} from text) with window size: {}x{}", 
-                        all_rectangles.len(), num_command_rects, all_rectangles.len() - num_command_rects, 
+                    let num_command_rects = all_rectangles.len() - text_commands.len(); // Approximate: text adds rectangles
+                    log::debug!("Rendering {} rectangles (approx {} from commands, {} from text) with window size: {}x{}", 
+                        all_rectangles.len(), num_command_rects, text_commands.len(), 
                         self.size.width, self.size.height);
                     if let Some(first_rect) = all_rectangles.first() {
                         log::debug!("First rectangle: x={}, y={}, w={}, h={}", first_rect.x, first_rect.y, first_rect.width, first_rect.height);
@@ -431,7 +515,19 @@ fn create_render_pipeline(device: &Device, config: &SurfaceConfiguration) -> Ren
             entry_point: Some("fs_main"),
             targets: &[Some(ColorTargetState {
                 format: config.format,
-                blend: Some(BlendState::REPLACE),
+                // Use alpha blending for proper anti-aliasing and transparency
+                blend: Some(BlendState {
+                    color: BlendComponent {
+                        src_factor: BlendFactor::SrcAlpha,
+                        dst_factor: BlendFactor::OneMinusSrcAlpha,
+                        operation: BlendOperation::Add,
+                    },
+                    alpha: BlendComponent {
+                        src_factor: BlendFactor::One,
+                        dst_factor: BlendFactor::OneMinusSrcAlpha,
+                        operation: BlendOperation::Add,
+                    },
+                }),
                 write_mask: ColorWrites::ALL,
             })],
             compilation_options: PipelineCompilationOptions::default(),
@@ -516,24 +612,57 @@ fn unpack_color(color: u32) -> [f32; 4] {
 /// Load default font for text rendering
 /// Returns (font_data, font) tuple where font_data keeps the font alive
 /// Tries common system font paths
-fn load_default_font() -> Result<(Vec<u8>, Font<'static>), String> {
+/// If bold is true, tries to load a bold variant
+fn load_default_font(bold: bool) -> Result<(Vec<u8>, Option<Font<'static>>), String> {
     // Try common system font paths
-    let font_paths: Vec<&str> = vec![
-        #[cfg(target_os = "windows")]
-        "C:\\Windows\\Fonts\\consola.ttf",
-        #[cfg(target_os = "windows")]
-        "C:\\Windows\\Fonts\\arial.ttf",
-        #[cfg(target_os = "windows")]
-        "C:\\Windows\\Fonts\\calibri.ttf",
-        #[cfg(target_os = "macos")]
-        "/System/Library/Fonts/Helvetica.ttc",
-        #[cfg(target_os = "macos")]
-        "/System/Library/Fonts/SFNSDisplay.ttf",
-        #[cfg(target_os = "linux")]
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        #[cfg(target_os = "linux")]
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    ];
+    // Prefer Arial/Helvetica for better readability, fall back to Consola if needed
+    let font_paths: Vec<&str> = if bold {
+        vec![
+            #[cfg(target_os = "windows")]
+            "C:\\Windows\\Fonts\\arialbd.ttf",  // Arial Bold
+            #[cfg(target_os = "windows")]
+            "C:\\Windows\\Fonts\\calibrib.ttf",  // Calibri Bold
+            #[cfg(target_os = "windows")]
+            "C:\\Windows\\Fonts\\segoeuib.ttf",  // Segoe UI Bold
+            #[cfg(target_os = "windows")]
+            "C:\\Windows\\Fonts\\arial.ttf",  // Fallback to regular if bold not found
+            #[cfg(target_os = "macos")]
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+            #[cfg(target_os = "macos")]
+            "/System/Library/Fonts/Helvetica-Bold.ttf",
+            #[cfg(target_os = "macos")]
+            "/System/Library/Fonts/Helvetica.ttc",  // Fallback
+            #[cfg(target_os = "linux")]
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            #[cfg(target_os = "linux")]
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            #[cfg(target_os = "linux")]
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",  // Fallback
+        ]
+    } else {
+        vec![
+            #[cfg(target_os = "windows")]
+            "C:\\Windows\\Fonts\\arial.ttf",  // Arial - better for UI text
+            #[cfg(target_os = "windows")]
+            "C:\\Windows\\Fonts\\calibri.ttf",  // Calibri - modern, readable
+            #[cfg(target_os = "windows")]
+            "C:\\Windows\\Fonts\\consola.ttf",  // Consola - monospace fallback
+            #[cfg(target_os = "windows")]
+            "C:\\Windows\\Fonts\\segoeui.ttf",  // Segoe UI - Windows default
+            #[cfg(target_os = "macos")]
+            "/System/Library/Fonts/Helvetica.ttc",
+            #[cfg(target_os = "macos")]
+            "/System/Library/Fonts/SFNSDisplay.ttf",
+            #[cfg(target_os = "macos")]
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            #[cfg(target_os = "linux")]
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            #[cfg(target_os = "linux")]
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            #[cfg(target_os = "linux")]
+            "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+        ]
+    };
     
     for path in font_paths.iter() {
         if let Ok(font_data) = std::fs::read(path) {
@@ -541,15 +670,19 @@ fn load_default_font() -> Result<(Vec<u8>, Font<'static>), String> {
             // This is acceptable for a default font that lives for the application lifetime
             let leaked_data = Box::leak(font_data.into_boxed_slice());
             if let Some(font) = Font::try_from_bytes(leaked_data) {
-                #[cfg(any(debug_assertions, feature = "verbose-logging"))]
-                log::debug!("Loaded font from: {}", path);
+                log::info!("Loaded {} font from: {}", if bold { "bold" } else { "regular" }, path);
                 // Return empty vec since we leaked the data (it's now 'static)
-                return Ok((Vec::new(), font));
+                return Ok((Vec::new(), Some(font)));
             }
         }
     }
     
-    Err("No suitable font found. Please ensure a system font is available.".to_string())
+    if bold {
+        // For bold, it's okay to return None if not found - we'll fall back to regular
+        Ok((Vec::new(), None))
+    } else {
+        Err("No suitable font found. Please ensure a system font is available.".to_string())
+    }
 }
 
 /// Rasterize a glyph to pixel rectangles
@@ -558,25 +691,52 @@ fn rasterize_glyph(glyph: &rusttype::PositionedGlyph, color: u32) -> Vec<Rectang
     
     // Get the pixel bounding box
     if let Some(bb) = glyph.pixel_bounding_box() {
-        // Rasterize the glyph
+        // Rasterize the glyph with sub-pixel anti-aliasing
+        // Use a reasonable threshold to balance quality and sharpness
         glyph.draw(|x, y, v| {
-            if v > 0.5 {
-                // Only draw pixels with sufficient coverage
+            // Use a threshold of 0.3 to get good anti-aliasing without making text look blurry
+            // Lower values (like 0.1) make text look bulky and blurry
+            // Higher values (like 0.5) make text look jagged
+            if v > 0.3 {
                 let pixel_x = bb.min.x as f32 + x as f32;
                 let pixel_y = bb.min.y as f32 + y as f32;
+                
+                // Apply alpha blending based on coverage value
+                // For now, we'll use the color as-is, but we could blend with background
+                // The coverage value (v) ranges from 0.0 to 1.0
+                let alpha = (v * 255.0) as u8;
+                let blended_color = blend_alpha(color, alpha);
                 
                 rects.push(RectangleData {
                     x: pixel_x,
                     y: pixel_y,
                     width: 1.0,
                     height: 1.0,
-                    color,
+                    color: blended_color,
                 });
             }
         });
     }
     
     rects
+}
+
+/// Blend color with alpha value
+/// color is in 0xAABBGGRR format, alpha is 0-255
+fn blend_alpha(color: u32, alpha: u8) -> u32 {
+    // Extract RGB components (0xAABBGGRR format)
+    // Format: AABBGGRR where:
+    //   Bits 0-7:   R (red)
+    //   Bits 8-15:  G (green)
+    //   Bits 16-23: B (blue)
+    //   Bits 24-31: A (alpha)
+    let r = ((color >> 0) & 0xFF) as u32;   // Bits 0-7
+    let g = ((color >> 8) & 0xFF) as u32;    // Bits 8-15
+    let b = ((color >> 16) & 0xFF) as u32;   // Bits 16-23
+    let a = alpha as u32;
+    
+    // Pack back with new alpha (0xAABBGGRR format)
+    (a << 24) | (b << 16) | (g << 8) | r
 }
 
 /// Simple 5x7 bitmap font - each character is represented as 7 rows of 5 bits

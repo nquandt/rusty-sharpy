@@ -26,7 +26,7 @@ use crate::input::{keyboard_event_to_keycode, keyboard_event_to_input_event};
 struct WindowEntry {
     window: Arc<Mutex<Option<Window>>>,
     should_close: Arc<AtomicBool>,
-    render_state: Arc<Mutex<Option<RenderState>>>,
+    pub(crate) render_state: Arc<Mutex<Option<RenderState>>>,
     keyboard_state: Arc<Mutex<std::collections::HashSet<u32>>>, // Set of pressed key codes
     event_queue: Arc<Mutex<Vec<InputEvent>>>, // Queue of input events waiting to be processed
 }
@@ -35,6 +35,12 @@ struct WindowEntry {
 pub(crate) struct WindowRegistry {
     windows: HashMap<u32, WindowEntry>,
     next_id: u32,
+}
+
+impl WindowRegistry {
+    pub(crate) fn get_render_state(&self, id: u32) -> Option<&Arc<Mutex<Option<RenderState>>>> {
+        self.windows.get(&id).map(|entry| &entry.render_state)
+    }
 }
 
 static WINDOW_REGISTRY: Mutex<Option<WindowRegistry>> = Mutex::new(None);
@@ -66,6 +72,7 @@ struct WindowApplicationHandler {
     window_id: Option<WindowId>,
     window_attrs: Option<winit::window::WindowAttributes>,
     vsync: bool,
+    mouse_position: Arc<Mutex<(f32, f32)>>, // Track mouse position for button events
 }
 
 impl ApplicationHandler for WindowApplicationHandler {
@@ -166,6 +173,140 @@ impl ApplicationHandler for WindowApplicationHandler {
             }
             WindowEvent::RedrawRequested => {
                 // Request redraw - rendering happens via window_end_frame
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                // Handle mouse button clicks
+                // eprintln!("[Rust] Received MouseInput event: button={:?}, state={:?}", button, state);
+                
+                // Get mouse position from tracked position
+                let (mouse_x, mouse_y) = if let Ok(pos) = self.mouse_position.lock() {
+                    *pos
+                } else {
+                    (0.0f32, 0.0f32)
+                };
+                
+                let button_id: u32 = match button {
+                    winit::event::MouseButton::Left => 0,
+                    winit::event::MouseButton::Right => 1,
+                    winit::event::MouseButton::Middle => 2,
+                    winit::event::MouseButton::Back => 3,
+                    winit::event::MouseButton::Forward => 4,
+                    winit::event::MouseButton::Other(n) => n as u32,
+                };
+                
+                let pressed = match state {
+                    winit::event::ElementState::Pressed => 1,
+                    winit::event::ElementState::Released => 0,
+                };
+                
+                // Queue InputEvent for mouse button
+                let input_event = InputEvent {
+                    event_type: crate::EVENT_MOUSE_BUTTON,
+                    data: crate::InputEventData {
+                        key: crate::KeyEvent {
+                            key_code: 0,
+                            scan_code: 0,
+                            pressed: 0,
+                            repeat: 0,
+                            _padding: [0; 2],
+                        },
+                        mouse_button: crate::MouseButtonEvent {
+                            button: button_id,
+                            pressed,
+                            x: mouse_x,
+                            y: mouse_y,
+                        },
+                        mouse_motion: crate::MouseMotionEvent {
+                            x: 0.0,
+                            y: 0.0,
+                            delta_x: 0.0,
+                            delta_y: 0.0,
+                        },
+                        mouse_wheel: crate::MouseWheelEvent {
+                            delta_x: 0.0,
+                            delta_y: 0.0,
+                        },
+                        window: crate::WindowEventData {
+                            event_type: 0,
+                            width: 0,
+                            height: 0,
+                            _padding: [0; 4],
+                        },
+                    },
+                };
+                
+                if let Ok(mut queue) = self.event_queue.lock() {
+                    queue.push(input_event);
+                    // eprintln!("[Rust] Queued mouse button event: button={}, pressed={}, queue_size={}", button_id, pressed, queue.len());
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                // Track mouse position for button events
+                if let Ok(mut pos) = self.mouse_position.lock() {
+                    *pos = (position.x as f32, position.y as f32);
+                }
+                // eprintln!("[Rust] Cursor moved: x={}, y={}", position.x, position.y);
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                // Handle mouse wheel scrolling
+                // eprintln!("[Rust] Received MouseWheel event from winit: {:?}", delta);
+                use winit::event::MouseScrollDelta;
+                let (delta_x, delta_y) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => {
+                        // Line-based scrolling (typical for trackpads)
+                        // Convert to pixel delta (typically ~15-20 pixels per line)
+                        const PIXELS_PER_LINE: f32 = 20.0;
+                        (x * PIXELS_PER_LINE, y * PIXELS_PER_LINE)
+                    }
+                    MouseScrollDelta::PixelDelta(pos) => {
+                        // Pixel-based scrolling (typical for mouse wheels)
+                        (pos.x as f32, pos.y as f32)
+                    }
+                };
+                // eprintln!("[Rust] Converted to pixel delta: delta_x={}, delta_y={}", delta_x, delta_y);
+                
+                // Queue InputEvent for mouse wheel
+                let input_event = InputEvent {
+                    event_type: crate::EVENT_MOUSE_WHEEL,
+                    data: crate::InputEventData {
+                        key: crate::KeyEvent {
+                            key_code: 0,
+                            scan_code: 0,
+                            pressed: 0,
+                            repeat: 0,
+                            _padding: [0; 2],
+                        },
+                        mouse_button: crate::MouseButtonEvent {
+                            button: 0,
+                            pressed: 0,
+                            x: 0.0,
+                            y: 0.0,
+                        },
+                        mouse_motion: crate::MouseMotionEvent {
+                            x: 0.0,
+                            y: 0.0,
+                            delta_x: 0.0,
+                            delta_y: 0.0,
+                        },
+                        mouse_wheel: crate::MouseWheelEvent {
+                            delta_x,
+                            delta_y,
+                        },
+                        window: crate::WindowEventData {
+                            event_type: 0,
+                            width: 0,
+                            height: 0,
+                            _padding: [0; 4],
+                        },
+                    },
+                };
+                
+                if let Ok(mut queue) = self.event_queue.lock() {
+                    queue.push(input_event);
+                    // eprintln!("[Rust] Queued mouse wheel event: delta_x={}, delta_y={}, queue_size={}", delta_x, delta_y, queue.len());
+                } else {
+                    // eprintln!("[Rust] Failed to lock event queue for mouse wheel event");
+                }
             }
             _ => {}
         }
@@ -296,6 +437,7 @@ pub(crate) fn window_create(config: WindowConfig) -> WindowHandle {
             let vsync = config.vsync;
             let keyboard_state_clone = keyboard_state.clone();
             let event_queue_clone = event_queue.clone();
+            let mouse_position = Arc::new(Mutex::new((0.0f32, 0.0f32)));
             let mut app_handler = WindowApplicationHandler {
                 window: window_clone.clone(),
                 should_close: should_close_clone.clone(),
@@ -305,6 +447,7 @@ pub(crate) fn window_create(config: WindowConfig) -> WindowHandle {
                 window_id: None,
                 window_attrs: Some(window_attributes),
                 vsync,
+                mouse_position: mouse_position.clone(),
             };
 
             // Run event loop with application handler
@@ -597,6 +740,7 @@ pub(crate) unsafe fn window_get_events(
     events_out: *mut InputEvent,
     capacity: usize,
 ) -> usize {
+    // eprintln!("[Rust] window_get_events called: handle={}, capacity={}", handle.value, capacity);
     if handle.value == 0 || events_out.is_null() || capacity == 0 {
         return 0;
     }
@@ -606,8 +750,19 @@ pub(crate) unsafe fn window_get_events(
     
     if let Some(reg_inner) = reg.as_ref() {
         if let Some(entry) = reg_inner.windows.get(&handle.value) {
-            if let Ok(mut queue) = entry.event_queue.lock() {
+                if let Ok(mut queue) = entry.event_queue.lock() {
                 let count = queue.len().min(capacity);
+                
+                // Debug output disabled
+                // if count > 0 {
+                //     eprintln!("[Rust] window_get_events: Retrieved {} events from queue", count);
+                //     for (i, evt) in queue.iter().take(count).enumerate() {
+                //         eprintln!("[Rust] Event[{}]: type={}, wheel_delta=({}, {})", 
+                //                   i, evt.event_type, 
+                //                   evt.data.mouse_wheel.delta_x, 
+                //                   evt.data.mouse_wheel.delta_y);
+                //     }
+                // }
                 
                 // Copy events to output buffer
                 for i in 0..count {
@@ -616,11 +771,6 @@ pub(crate) unsafe fn window_get_events(
                 
                 // Clear the queue after copying
                 queue.clear();
-                
-                #[cfg(any(debug_assertions, feature = "verbose-logging"))]
-                if count > 0 {
-                    log::debug!("Retrieved {} input events from queue", count);
-                }
                 
                 return count;
             }

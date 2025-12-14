@@ -159,6 +159,21 @@ public sealed class HeadlessWindow : IWindow
     }
     
     /// <summary>
+    /// Measures text dimensions. In headless mode, returns an estimation.
+    /// </summary>
+    /// <param name="text">Text to measure</param>
+    /// <param name="size">Font size (height in pixels)</param>
+    /// <returns>Estimated text dimensions (width, height)</returns>
+    public Vector2 MeasureText(string text, float size)
+    {
+        // Headless windows can't measure text accurately, so return estimation
+        if (string.IsNullOrEmpty(text))
+            return new Vector2(0, size * 1.2f);
+        
+        return new Vector2(text.Length * size * 0.55f, size * 1.2f);
+    }
+    
+    /// <summary>
     /// Injects an input event programmatically.
     /// This is the primary way to provide input to headless windows for testing and automation.
     /// The event is immediately processed by the InputManager.

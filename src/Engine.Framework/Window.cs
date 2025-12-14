@@ -77,7 +77,15 @@ public sealed class Window : IWindow
             
             for (nuint i = 0; i < count; i++)
             {
-                events.Add(new Input.InputEvent(nativeEvents[i]));
+                var evt = new Input.InputEvent(nativeEvents[i]);
+                events.Add(evt);
+                
+                // Debug: log wheel events (disabled)
+                // if (evt.EventType == 4) // EVENT_MOUSE_WHEEL
+                // {
+                //     var wheel = evt.MouseWheel;
+                //     System.Console.WriteLine($"[Window.RetrieveEvents] Got wheel event: DeltaX={wheel.DeltaX}, DeltaY={wheel.DeltaY}");
+                // }
             }
         }
         
@@ -188,6 +196,27 @@ public sealed class Window : IWindow
         }
         
         return new Renderer(context);
+    }
+    
+    /// <summary>
+    /// Measures text dimensions using this window's font.
+    /// </summary>
+    /// <param name="text">Text to measure</param>
+    /// <param name="size">Font size (height in pixels)</param>
+    /// <returns>Text dimensions (width, height)</returns>
+    public unsafe Vector2 MeasureText(string text, float size)
+    {
+        if (_disposed || string.IsNullOrEmpty(text))
+        {
+            return new Vector2(0, size * 1.2f);
+        }
+        
+        var textBytes = Encoding.UTF8.GetBytes(text);
+        fixed (byte* textPtr = textBytes)
+        {
+            var metrics = NativeMethods.renderer_measure_text(_handle, textPtr, (nuint)textBytes.Length, size);
+            return new Vector2(metrics.width, metrics.height);
+        }
     }
     
     /// <summary>

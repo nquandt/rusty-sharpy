@@ -81,4 +81,12 @@ public interface IWindow : IDisposable
     /// </summary>
     /// <returns>Collection of input events to process this frame</returns>
     System.Collections.Generic.IReadOnlyList<Input.InputEvent> RetrieveEvents();
+    
+    /// <summary>
+    /// Measures text dimensions using this window's font.
+    /// </summary>
+    /// <param name="text">Text to measure</param>
+    /// <param name="size">Font size (height in pixels)</param>
+    /// <returns>Text dimensions (width, height)</returns>
+    Math.Vector2 MeasureText(string text, float size);
 }

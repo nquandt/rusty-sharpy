@@ -151,7 +151,7 @@ public unsafe sealed class Renderer : IDisposable
                     {
                         rawHex += $"{ptr[i]:X2} ";
                     }
-                    Console.WriteLine($"C# Rect[{_commandCount}]: x={x}, y={y}, w={width}, h={height}, color=0x{color.ToUInt32():X8}, type={cmd.command_type}, raw_bytes[0-15]={rawHex}");
+                    // Console.WriteLine($"C# Rect[{_commandCount}]: x={x}, y={y}, w={width}, h={height}, color=0x{color.ToUInt32():X8}, type={cmd.command_type}, raw_bytes[0-15]={rawHex}");
                 }
             }
         }
@@ -218,7 +218,8 @@ public unsafe sealed class Renderer : IDisposable
     /// <param name="size">Font size (height in pixels)</param>
     /// <param name="text">Text to draw</param>
     /// <param name="color">Text color</param>
-    public void DrawText(float x, float y, float size, string text, Color color)
+    /// <param name="bold">Whether to use bold font</param>
+    public void DrawText(float x, float y, float size, string text, Color color, bool bold = false)
     {
         if (_disposed)
         {
@@ -251,6 +252,7 @@ public unsafe sealed class Renderer : IDisposable
         cmd.data.text_y = y;
         cmd.data.text_size = size;
         cmd.data.text_color = color.ToUInt32();
+        cmd.data.text_bold = (uint)(bold ? 1 : 0);
         cmd.data.text_ptr = (byte*)textPtr;
         cmd.data.text_len = (nuint)textBytes.Length;
     }
@@ -282,7 +284,7 @@ public unsafe sealed class Renderer : IDisposable
         {
             _context->command_count = (nuint)_commandCount;
 #if DEBUG
-            Console.WriteLine($"C# Renderer.Dispose: Setting command_count={_commandCount}, capacity={_commandCapacity}");
+            // Console.WriteLine($"C# Renderer.Dispose: Setting command_count={_commandCount}, capacity={_commandCapacity}");
 #endif
         }
         

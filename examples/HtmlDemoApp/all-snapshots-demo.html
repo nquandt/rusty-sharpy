@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CSS3 Snapshot Tests - Visual Reference</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: white;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            color: #333;
+            border-bottom: 3px solid #333;
+            padding-bottom: 10px;
+        }
+        
+        h2 {
+            color: #666;
+            margin-top: 40px;
+            border-bottom: 2px solid #ccc;
+            padding-bottom: 5px;
+        }
+        
+        .test-section {
+            margin: 30px 0;
+            padding: 20px;
+            background-color: #f9f9f9;
+            border-radius: 5px;
+        }
+        
+        .test-item {
+            margin: 20px 0;
+            padding: 15px;
+            background-color: white;
+            border: 1px solid #ddd;
+            border-radius: 3px;
+        }
+        
+        .test-label {
+            font-weight: bold;
+            color: #555;
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+        
+        /* Phase 1: Box Model Tests */
+        
+        /* border-width */
+        .thin { border: thin solid black; width: 100px; height: 100px; background-color: white; margin: 10px; }
+        .medium { border: medium solid black; width: 100px; height: 100px; background-color: white; margin: 10px; }
+        .thick { border: thick solid black; width: 100px; height: 100px; background-color: white; margin: 10px; }
+        .custom { border: 10px solid black; width: 100px; height: 100px; background-color: white; margin: 10px; }
+        
+        /* border-style */
+        .solid { border: 5px solid red; width: 100px; height: 100px; background-color: white; margin: 10px; }
+        .dashed { border: 5px dashed blue; width: 100px; height: 100px; background-color: white; margin: 10px; }
+        .dotted { border: 5px dotted green; width: 100px; height: 100px; background-color: white; margin: 10px; }
+        
+        /* border-color */
+        .red-border { border: 5px solid red; width: 100px; height: 100px; background-color: white; margin: 10px; }
+        .green-border { border: 5px solid green; width: 100px; height: 100px; background-color: white; margin: 10px; }
+        .blue-border { border: 5px solid blue; width: 100px; height: 100px; background-color: white; margin: 10px; }
+        
+        /* border-shorthand */
+        .border-shorthand { border: 10px solid #ff0000; width: 100px; height: 100px; background-color: #f0f0f0; margin: 20px; }
+        
+        /* border-individual-sides */
+        .border-individual {
+            border-top: 10px solid red;
+            border-right: 5px solid blue;
+            border-bottom: 15px solid green;
+            border-left: 8px solid yellow;
+            width: 100px;
+            height: 100px;
+            background-color: white;
+            margin: 20px;
+        }
+        
+        /* border-radius */
+        .radius-small { border-radius: 5px; border: 2px solid black; width: 100px; height: 100px; background-color: #ff0000; margin: 10px; }
+        .radius-medium { border-radius: 15px; border: 2px solid black; width: 100px; height: 100px; background-color: #00ff00; margin: 10px; }
+        .radius-large { border-radius: 30px; border: 2px solid black; width: 100px; height: 100px; background-color: #0000ff; margin: 10px; }
+        .radius-circle { border-radius: 50px; border: 2px solid black; width: 100px; height: 100px; background-color: #ffff00; margin: 10px; }
+        
+        /* border-radius-individual-corners */
+        .radius-individual {
+            border-top-left-radius: 20px;
+            border-top-right-radius: 10px;
+            border-bottom-right-radius: 30px;
+            border-bottom-left-radius: 5px;
+            border: 3px solid black;
+            width: 150px;
+            height: 150px;
+            background-color: #ff00ff;
+            margin: 20px;
+        }
+        
+        /* box-sizing */
+        .content-box {
+            box-sizing: content-box;
+            width: 100px;
+            height: 100px;
+            padding: 20px;
+            border: 10px solid red;
+            background-color: blue;
+            margin: 10px;
+        }
+        .border-box {
+            box-sizing: border-box;
+            width: 100px;
+            height: 100px;
+            padding: 20px;
+            border: 10px solid red;
+            background-color: blue;
+            margin: 10px;
+        }
+        
+        /* min-max-width */
+        .min-width { min-width: 200px; width: 100px; height: 50px; background-color: red; margin: 10px; }
+        .max-width { max-width: 100px; width: 200px; height: 50px; background-color: blue; margin: 10px; }
+        
+        /* min-max-height */
+        .min-height { min-height: 100px; width: 100px; height: 50px; background-color: red; margin: 10px; }
+        .max-height { max-height: 50px; width: 100px; height: 100px; background-color: blue; margin: 10px; }
+        
+        /* overflow-hidden */
+        .overflow-container {
+            width: 150px;
+            height: 150px;
+            overflow: hidden;
+            background-color: #f0f0f0;
+            border: 2px solid black;
+            margin: 20px;
+        }
+        .overflow-content {
+            width: 200px;
+            height: 200px;
+            background-color: red;
+        }
+        
+        /* position-relative */
+        .position-container {
+            width: 300px;
+            height: 300px;
+            background-color: #f0f0f0;
+            border: 2px solid black;
+            margin: 20px;
+        }
+        .position-relative {
+            position: relative;
+            top: 20px;
+            left: 30px;
+            width: 100px;
+            height: 100px;
+            background-color: red;
+        }
+        
+        /* position-absolute */
+        .position-absolute-container {
+            position: relative;
+            width: 300px;
+            height: 300px;
+            background-color: #f0f0f0;
+            border: 2px solid black;
+            margin: 20px;
+        }
+        .position-absolute {
+            position: absolute;
+            top: 50px;
+            right: 50px;
+            width: 100px;
+            height: 100px;
+            background-color: blue;
+        }
+        
+        /* opacity */
+        .opacity-container {
+            background-color: white;
+            width: 400px;
+            height: 150px;
+        }
+        .opaque { opacity: 1.0; width: 100px; height: 100px; background-color: red; margin: 10px; display: inline-block; }
+        .semi { opacity: 0.5; width: 100px; height: 100px; background-color: red; margin: 10px; display: inline-block; }
+        .transparent { opacity: 0.2; width: 100px; height: 100px; background-color: red; margin: 10px; display: inline-block; }
+        
+        /* visibility-hidden */
+        .visible { visibility: visible; width: 100px; height: 100px; background-color: red; margin: 10px; }
+        .hidden { visibility: hidden; width: 100px; height: 100px; background-color: blue; margin: 10px; }
+        
+        /* Phase 2: Typography Tests */
+        
+        /* text-align */
+        .text-left { text-align: left; width: 200px; background-color: #f0f0f0; padding: 10px; margin: 10px; }
+        .text-center { text-align: center; width: 200px; background-color: #f0f0f0; padding: 10px; margin: 10px; }
+        .text-right { text-align: right; width: 200px; background-color: #f0f0f0; padding: 10px; margin: 10px; }
+        .text-justify { text-align: justify; width: 200px; background-color: #f0f0f0; padding: 10px; margin: 10px; }
+        
+        /* line-height */
+        .line-normal { line-height: normal; width: 200px; background-color: #f0f0f0; padding: 10px; margin: 10px; }
+        .line-tight { line-height: 1.0; width: 200px; background-color: #f0f0f0; padding: 10px; margin: 10px; }
+        .line-loose { line-height: 2.0; width: 200px; background-color: #f0f0f0; padding: 10px; margin: 10px; }
+        .line-fixed { line-height: 30px; width: 200px; background-color: #f0f0f0; padding: 10px; margin: 10px; }
+        
+        /* text-decoration */
+        .dec-none { text-decoration: none; }
+        .dec-underline { text-decoration: underline; }
+        .dec-overline { text-decoration: overline; }
+        .dec-line-through { text-decoration: line-through; }
+        .dec-underline-red { text-decoration: underline red; }
+        
+        /* text-transform */
+        .transform-none { text-transform: none; }
+        .transform-uppercase { text-transform: uppercase; }
+        .transform-lowercase { text-transform: lowercase; }
+        .transform-capitalize { text-transform: capitalize; }
+        
+        /* letter-spacing */
+        .letter-normal { letter-spacing: normal; }
+        .letter-tight { letter-spacing: -1px; }
+        .letter-loose { letter-spacing: 3px; }
+        
+        /* word-spacing */
+        .word-normal { word-spacing: normal; }
+        .word-tight { word-spacing: -2px; }
+        .word-loose { word-spacing: 10px; }
+        
+        /* white-space */
+        .white-normal { white-space: normal; width: 200px; background-color: #f0f0f0; padding: 10px; margin: 10px; }
+        .white-nowrap { white-space: nowrap; width: 200px; background-color: #f0f0f0; padding: 10px; margin: 10px; }
+        .white-pre { white-space: pre; width: 200px; background-color: #f0f0f0; padding: 10px; margin: 10px; }
+        
+        /* typography-combined */
+        .typography-combined {
+            text-align: center;
+            line-height: 1.8;
+            text-decoration: underline;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            width: 300px;
+            background-color: #e0e0e0;
+            padding: 20px;
+            margin: 20px;
+        }
+        
+        /* Phase 3: Visual Styling Tests */
+        
+        /* box-shadow */
+        .shadow-simple {
+            box-shadow: 5px 5px 10px rgba(0, 0, 0, 0.5);
+            width: 100px;
+            height: 100px;
+            background-color: white;
+            margin: 30px;
+        }
+        .shadow-blur {
+            box-shadow: 0 0 20px rgba(255, 0, 0, 0.8);
+            width: 100px;
+            height: 100px;
+            background-color: white;
+            margin: 30px;
+        }
+        .shadow-spread {
+            box-shadow: 10px 10px 5px 5px rgba(0, 0, 255, 0.6);
+            width: 100px;
+            height: 100px;
+            background-color: white;
+            margin: 30px;
+        }
+        .shadow-inset {
+            box-shadow: inset 5px 5px 10px rgba(0, 0, 0, 0.5);
+            width: 100px;
+            height: 100px;
+            background-color: #e0e0e0;
+            margin: 30px;
+        }
+        
+        /* rgba-colors */
+        .rgba-container {
+            background-color: white;
+            width: 400px;
+            height: 150px;
+        }
+        .rgba-red { background-color: rgba(255, 0, 0, 0.5); width: 100px; height: 100px; margin: 10px; display: inline-block; }
+        .rgba-green { background-color: rgba(0, 255, 0, 0.7); width: 100px; height: 100px; margin: 10px; display: inline-block; }
+        .rgba-blue { background-color: rgba(0, 0, 255, 0.3); width: 100px; height: 100px; margin: 10px; display: inline-block; }
+        
+        /* hsla-colors */
+        .hsl-container {
+            background-color: white;
+            width: 600px;
+            height: 150px;
+        }
+        .hsl-red { background-color: hsl(0, 100%, 50%); width: 100px; height: 100px; margin: 10px; display: inline-block; }
+        .hsl-green { background-color: hsl(120, 100%, 50%); width: 100px; height: 100px; margin: 10px; display: inline-block; }
+        .hsl-blue { background-color: hsl(240, 100%, 50%); width: 100px; height: 100px; margin: 10px; display: inline-block; }
+        .hsl-light { background-color: hsl(200, 50%, 80%); width: 100px; height: 100px; margin: 10px; display: inline-block; }
+        .hsl-dark { background-color: hsl(200, 50%, 20%); width: 100px; height: 100px; margin: 10px; display: inline-block; }
+        
+        /* box-shadow-rgba */
+        .box-shadow-rgba {
+            box-shadow: 10px 10px 15px rgba(128, 128, 128, 0.5);
+            width: 150px;
+            height: 150px;
+            background-color: #ff6b6b;
+            margin: 30px;
+        }
+        
+        /* linear-gradient */
+        .gradient-vertical {
+            background-image: linear-gradient(to bottom, red, blue);
+            width: 150px;
+            height: 150px;
+            margin: 20px;
+        }
+        .gradient-horizontal {
+            background-image: linear-gradient(to right, yellow, green);
+            width: 150px;
+            height: 150px;
+            margin: 20px;
+        }
+        .gradient-diagonal {
+            background-image: linear-gradient(45deg, red, yellow, green);
+            width: 150px;
+            height: 150px;
+            margin: 20px;
+        }
+        .gradient-stops {
+            background-image: linear-gradient(to bottom, red 0%, yellow 50%, blue 100%);
+            width: 150px;
+            height: 150px;
+            margin: 20px;
+        }
+        
+        /* radial-gradient */
+        .radial-simple {
+            background-image: radial-gradient(red, blue);
+            width: 150px;
+            height: 150px;
+            margin: 20px;
+        }
+        .radial-stops {
+            background-image: radial-gradient(yellow 0%, orange 50%, red 100%);
+            width: 150px;
+            height: 150px;
+            margin: 20px;
+        }
+        
+        /* gradient-background-color */
+        .gradient-over-color {
+            background-color: white;
+            background-image: linear-gradient(to bottom, rgba(255, 0, 0, 0.5), rgba(0, 0, 255, 0.5));
+            width: 200px;
+            height: 200px;
+            margin: 20px;
+        }
+        
+        /* Phase 6: Selector Tests */
+        
+        /* attribute-selectors */
+        [data-test] { background-color: yellow; width: 100px; height: 50px; margin: 5px; display: inline-block; }
+        [data-value='test'] { background-color: green; }
+        [data-value^='pre'] { background-color: blue; }
+        [data-value$='end'] { background-color: red; }
+        [data-value*='mid'] { background-color: purple; }
+        
+        /* first-child */
+        .first-child-container div:first-child { background-color: red; width: 100px; height: 50px; margin: 5px; }
+        .first-child-container div { background-color: blue; width: 100px; height: 50px; margin: 5px; }
+        
+        /* last-child */
+        .last-child-container div:last-child { background-color: green; width: 100px; height: 50px; margin: 5px; }
+        .last-child-container div { background-color: blue; width: 100px; height: 50px; margin: 5px; }
+        
+        /* nth-child */
+        .nth-child-container div:nth-child(2) { background-color: orange; width: 100px; height: 50px; margin: 5px; }
+        .nth-child-container div:nth-child(odd) { background-color: yellow; width: 100px; height: 50px; margin: 5px; }
+        .nth-child-container div:nth-child(even) { background-color: cyan; width: 100px; height: 50px; margin: 5px; }
+        .nth-child-container div { background-color: gray; width: 100px; height: 50px; margin: 5px; }
+        
+        /* empty */
+        div.empty-test:empty { background-color: red; width: 100px; height: 50px; margin: 5px; }
+        div.empty-test { background-color: blue; width: 100px; height: 50px; margin: 5px; }
+        
+        /* first-of-type */
+        p.first-of-type-test:first-of-type { background-color: red; width: 100px; height: 50px; margin: 5px; }
+        p.first-of-type-test { background-color: blue; width: 100px; height: 50px; margin: 5px; }
+        
+        /* only-child */
+        div.only-child-parent div:only-child { background-color: green; width: 100px; height: 50px; margin: 5px; }
+        div.only-child-parent div { background-color: blue; width: 100px; height: 50px; margin: 5px; }
+    </style>
+</head>
+<body>
+    <h1>CSS3 Snapshot Tests - Visual Reference</h1>
+    <p>This page demonstrates all CSS features tested in the snapshot tests. Compare this with the generated snapshot images.</p>
+    
+    <!-- Phase 1: Box Model -->
+    <h2>Phase 1: Box Model Tests</h2>
+    
+    <div class="test-section">
+        <div class="test-item">
+            <div class="test-label">border-width</div>
+            <div class="thin"></div>
+            <div class="medium"></div>
+            <div class="thick"></div>
+            <div class="custom"></div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">border-style</div>
+            <div class="solid"></div>
+            <div class="dashed"></div>
+            <div class="dotted"></div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">border-color</div>
+            <div class="red-border"></div>
+            <div class="green-border"></div>
+            <div class="blue-border"></div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">border-shorthand</div>
+            <div class="border-shorthand"></div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">border-individual-sides</div>
+            <div class="border-individual"></div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">border-radius</div>
+            <div class="radius-small"></div>
+            <div class="radius-medium"></div>
+            <div class="radius-large"></div>
+            <div class="radius-circle"></div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">border-radius-individual-corners</div>
+            <div class="radius-individual"></div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">box-sizing</div>
+            <div class="content-box"></div>
+            <div class="border-box"></div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">min-max-width</div>
+            <div class="min-width"></div>
+            <div class="max-width"></div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">min-max-height</div>
+            <div class="min-height"></div>
+            <div class="max-height"></div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">overflow-hidden</div>
+            <div class="overflow-container">
+                <div class="overflow-content"></div>
+            </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">position-relative</div>
+            <div class="position-container">
+                <div class="position-relative"></div>
+            </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">position-absolute</div>
+            <div class="position-absolute-container">
+                <div class="position-absolute"></div>
+            </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">opacity</div>
+            <div class="opacity-container">
+                <div class="opaque"></div>
+                <div class="semi"></div>
+                <div class="transparent"></div>
+            </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">visibility-hidden</div>
+            <div class="visible"></div>
+            <div class="hidden"></div>
+            <div class="visible"></div>
+        </div>
+    </div>
+    
+    <!-- Phase 2: Typography -->
+    <h2>Phase 2: Typography Tests</h2>
+    
+    <div class="test-section">
+        <div class="test-item">
+            <div class="test-label">text-align</div>
+            <div class="text-left">Left aligned text</div>
+            <div class="text-center">Center aligned text</div>
+            <div class="text-right">Right aligned text</div>
+            <div class="text-justify">Justified text that wraps to multiple lines when the content is long enough</div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">line-height</div>
+            <div class="line-normal">Normal line height with multiple lines of text that demonstrate spacing</div>
+            <div class="line-tight">Tight line height with multiple lines of text that demonstrate spacing</div>
+            <div class="line-loose">Loose line height with multiple lines of text that demonstrate spacing</div>
+            <div class="line-fixed">Fixed line height with multiple lines of text that demonstrate spacing</div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">text-decoration</div>
+            <div style="margin: 10px;">
+                <div class="dec-none">No decoration</div>
+                <div class="dec-underline">Underlined text</div>
+                <div class="dec-overline">Overlined text</div>
+                <div class="dec-line-through">Strikethrough text</div>
+                <div class="dec-underline-red">Red underlined text</div>
+            </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">text-transform</div>
+            <div style="margin: 10px;">
+                <div class="transform-none">Original Text Case</div>
+                <div class="transform-uppercase">Original Text Case</div>
+                <div class="transform-lowercase">Original Text Case</div>
+                <div class="transform-capitalize">original text case</div>
+            </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">letter-spacing</div>
+            <div style="margin: 10px;">
+                <div class="letter-normal">Normal letter spacing</div>
+                <div class="letter-tight">Tight letter spacing</div>
+                <div class="letter-loose">Loose letter spacing</div>
+            </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">word-spacing</div>
+            <div style="margin: 10px; width: 300px;">
+                <div class="word-normal">Normal word spacing with multiple words</div>
+                <div class="word-tight">Tight word spacing with multiple words</div>
+                <div class="word-loose">Loose word spacing with multiple words</div>
+            </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">white-space</div>
+            <div class="white-normal">Text with    multiple    spaces</div>
+            <div class="white-nowrap">Text that should not wrap even if it is very long and exceeds the container width</div>
+            <div class="white-pre">Text with    preserved    spaces</div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">typography-combined</div>
+            <div class="typography-combined">Combined typography styles</div>
+        </div>
+    </div>
+    
+    <!-- Phase 3: Visual Styling -->
+    <h2>Phase 3: Visual Styling Tests</h2>
+    
+    <div class="test-section">
+        <div class="test-item">
+            <div class="test-label">box-shadow</div>
+            <div class="shadow-simple"></div>
+            <div class="shadow-blur"></div>
+            <div class="shadow-spread"></div>
+            <div class="shadow-inset"></div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">rgba-colors</div>
+            <div class="rgba-container">
+                <div class="rgba-red"></div>
+                <div class="rgba-green"></div>
+                <div class="rgba-blue"></div>
+            </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">hsla-colors</div>
+            <div class="hsl-container">
+                <div class="hsl-red"></div>
+                <div class="hsl-green"></div>
+                <div class="hsl-blue"></div>
+                <div class="hsl-light"></div>
+                <div class="hsl-dark"></div>
+            </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">box-shadow-rgba</div>
+            <div class="box-shadow-rgba"></div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">linear-gradient</div>
+            <div class="gradient-vertical"></div>
+            <div class="gradient-horizontal"></div>
+            <div class="gradient-diagonal"></div>
+            <div class="gradient-stops"></div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">radial-gradient</div>
+            <div class="radial-simple"></div>
+            <div class="radial-stops"></div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">gradient-background-color</div>
+            <div class="gradient-over-color"></div>
+        </div>
+    </div>
+    
+    <!-- Phase 6: Selectors -->
+    <h2>Phase 6: Selector Tests</h2>
+    
+    <div class="test-section">
+        <div class="test-item">
+            <div class="test-label">attribute-selectors</div>
+            <div data-test="true">Has attr</div>
+            <div data-value="test">Exact</div>
+            <div data-value="prefix-value">Starts with</div>
+            <div data-value="value-end">Ends with</div>
+            <div data-value="value-middle-value">Contains</div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">first-child</div>
+            <div class="first-child-container">
+                <div>First</div>
+                <div>Second</div>
+                <div>Third</div>
+            </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">last-child</div>
+            <div class="last-child-container">
+                <div>First</div>
+                <div>Second</div>
+                <div>Third</div>
+            </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">nth-child</div>
+            <div class="nth-child-container">
+                <div>1</div>
+                <div>2</div>
+                <div>3</div>
+                <div>4</div>
+                <div>5</div>
+            </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">empty</div>
+            <div class="empty-test"></div>
+            <div class="empty-test">Not empty</div>
+            <div class="empty-test">   </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">first-of-type</div>
+            <div>
+                <p class="first-of-type-test">First p</p>
+                <div>div</div>
+                <p class="first-of-type-test">Second p</p>
+                <p class="first-of-type-test">Third p</p>
+            </div>
+        </div>
+        
+        <div class="test-item">
+            <div class="test-label">only-child</div>
+            <div class="only-child-parent">
+                <div>Only</div>
+            </div>
+            <div class="only-child-parent">
+                <div>First</div>
+                <div>Second</div>
+            </div>
+        </div>
+    </div>
+    
+    <hr style="margin: 40px 0;">
+    <p style="color: #666; font-size: 12px;">
+        This reference page matches the snapshot tests. Compare the visual output here with the generated snapshot PNG files.
+    </p>
+</body>
+</html>
+

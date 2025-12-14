@@ -250,6 +250,7 @@ pub struct DrawCommandData {
     pub text_y: f32,
     pub text_size: f32,
     pub text_color: u32,
+    pub text_bold: u32,  // 0 = regular, non-zero = bold (using u32 for alignment)
     pub text_ptr: *const u8,
     pub text_len: usize,
     
@@ -464,9 +465,18 @@ pub extern "C" fn engine_initialize() -> i32 {
     // Initialize logging
     #[cfg(feature = "verbose-logging")]
     {
-        let _ = env_logger::Builder::from_default_env()
-            .filter_level(log::LevelFilter::Info)
-            .try_init();
+        // Initialize logging - use stderr for output (works in release builds)
+        #[cfg(feature = "verbose-logging")]
+        {
+            let _ = env_logger::Builder::from_default_env()
+                .filter_level(log::LevelFilter::Info)
+                .try_init();
+        }
+        #[cfg(not(feature = "verbose-logging"))]
+        {
+            // Fallback: use simple_logger or just print to stderr
+            // For now, we'll use eprintln! for critical logs
+        }
     }
     
     // Initialize window registry
@@ -483,4 +493,64 @@ pub extern "C" fn engine_initialize() -> i32 {
 pub extern "C" fn engine_shutdown() {
     log::info!("Graphics engine shutting down");
     // Cleanup will happen automatically when windows are destroyed
+}
+
+/// Measure text dimensions for a given window's font
+/// 
+/// # Safety
+/// The text pointer must be valid for text_len bytes and contain valid UTF-8.
+/// 
+/// # Returns
+/// Returns width and height as a packed struct (width in x, height in y)
+#[repr(C)]
+pub struct TextMetrics {
+    pub width: f32,
+    pub height: f32,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn renderer_measure_text(
+    handle: WindowHandle,
+    text_ptr: *const u8,
+    text_len: usize,
+    size: f32,
+) -> TextMetrics {
+    
+    if handle.value == 0 {
+        return TextMetrics { width: 0.0, height: 0.0 };
+    }
+    
+    if text_ptr.is_null() || text_len == 0 {
+        return TextMetrics { width: 0.0, height: size * 1.2 };
+    }
+    
+    let Ok(registry) = get_registry().lock() else {
+        return TextMetrics { width: 0.0, height: 0.0 };
+    };
+    
+    let Some(registry) = registry.as_ref() else {
+        return TextMetrics { width: 0.0, height: 0.0 };
+    };
+    
+    let Some(render_state_arc) = registry.get_render_state(handle.value) else {
+        return TextMetrics { width: 0.0, height: 0.0 };
+    };
+    
+    let Ok(render_state) = render_state_arc.lock() else {
+        return TextMetrics { width: 0.0, height: 0.0 };
+    };
+    
+    let Some(render_state) = render_state.as_ref() else {
+        return TextMetrics { width: 0.0, height: 0.0 };
+    };
+    
+    // Read UTF-8 string from pointer
+    let text_bytes = std::slice::from_raw_parts(text_ptr, text_len);
+    let Ok(text) = std::str::from_utf8(text_bytes) else {
+        return TextMetrics { width: 0.0, height: 0.0 };
+    };
+    
+    // For now, measure with regular font (bold support can be added later if needed)
+    let (width, height) = render_state.measure_text(text, size, false);
+    TextMetrics { width, height }
 }
