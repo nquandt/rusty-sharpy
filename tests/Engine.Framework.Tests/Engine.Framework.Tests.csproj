@@ -18,7 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Engine.Framework\Engine.Framework.csproj" />
+    <ProjectReference Include="..\..\src\Engine.Framework\Engine.Framework.csproj" />
   </ItemGroup>
 
 </Project>

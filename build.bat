@@ -2,13 +2,13 @@
 REM Build script for Graphics Engine (Windows)
 
 echo Building Rust library...
-cd graphics_engine
+cd src\Engine.Framework.Native\graphics_engine
 cargo build --release
 if %ERRORLEVEL% NEQ 0 (
     echo Rust build failed!
     exit /b %ERRORLEVEL%
 )
-cd ..
+cd ..\..\..
 
 echo Building C# application...
 dotnet build GraphicsEngine.sln --configuration Release
@@ -18,5 +18,5 @@ if %ERRORLEVEL% NEQ 0 (
 )
 
 echo Build complete!
-echo Run with: dotnet run --project DemoApp\DemoApp.csproj
+echo Run with: dotnet run --project examples\DemoApp\DemoApp.csproj
 

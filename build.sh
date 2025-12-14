@@ -4,13 +4,13 @@
 set -e
 
 echo "Building Rust library..."
-cd graphics_engine
+cd src/Engine.Framework.Native/graphics_engine
 cargo build --release
-cd ..
+cd ../../..
 
 echo "Building C# application..."
 dotnet build GraphicsEngine.sln --configuration Release
 
 echo "Build complete!"
-echo "Run with: dotnet run --project DemoApp/DemoApp.csproj"
+echo "Run with: dotnet run --project examples/DemoApp/DemoApp.csproj"
 

@@ -10,7 +10,7 @@ fn main() {
         .parent()
         .unwrap()
         .to_path_buf();
-    let generated_dir = workspace_root.join("Engine.Framework.Native").join("Generated");
+    let generated_dir = workspace_root.join("Generated");
     
     // Create Generated directory if it doesn't exist
     std::fs::create_dir_all(&generated_dir).unwrap();
